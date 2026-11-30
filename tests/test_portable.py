@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from quant_assistant.portable import PAYLOAD_TAG, bundled_snapshot, export_dashboard, snapshot_chart
+from quant_assistant.signals import STRATEGIES
 
 
 class PortableTests(unittest.TestCase):
@@ -13,7 +14,7 @@ class PortableTests(unittest.TestCase):
         self.assertTrue(report["snapshot_label"])
         self.assertEqual(len(report["gate_study"]), 240)
         self.assertEqual(len(report["factor_validation"]["panels"]), 2)
-        self.assertEqual(len({row["strategy"] for row in report["candidates"]}), 7)
+        self.assertEqual(set(report["runs"][report["dates"][0]]), {*STRATEGIES, "confirmed"})
         for candidate in report["candidates"]:
             chart = snapshot_chart(sample, candidate["symbol"], candidate["date"], candidate["strategy"])
             self.assertEqual(len(chart["points"]), 252)

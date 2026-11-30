@@ -14,8 +14,8 @@ if TYPE_CHECKING:
     from .signals import Bar, Candidate
 
 
-FACTOR_LOOKBACK = {"high52": 252, "momentum_12_1": 253}
-FACTOR_NAMES = {"high52": "52周高点强度", "momentum_12_1": "跳月截面动量"}
+FACTOR_LOOKBACK = {"high52": 252, "momentum_12_1": 253, "low_breakout": 252}
+FACTOR_NAMES = {"high52": "52周高点强度", "momentum_12_1": "跳月截面动量", "low_breakout": "低位首次突破"}
 
 
 @dataclass
@@ -23,6 +23,28 @@ class _Prices:
     closes: list[float | None]
     highs: list[float]
     traded_count: list[int]
+
+    def previous_ceiling(self, index: int) -> float:
+        return max(self.highs[index - 20:index])
+
+    def low_breakout(self, index: int, low_gate: str) -> float | None:
+        from .signals import LOW_GATES
+
+        # The previous day's breakout test needs its own 20 earlier sessions.
+        if self.traded_count[index + 1] - self.traded_count[index - 21] != 22:
+            return None
+        close = self.closes[index]
+        if close <= self.previous_ceiling(index) or self.closes[index - 1] > self.previous_ceiling(index - 1):
+            return None
+        year = [c for c in self.closes[index - 251:index + 1] if c is not None]
+        floor, peak = min(year), max(year)
+        if peak == floor:
+            return None
+        position = (close - floor) / (peak - floor)
+        thresholds = LOW_GATES[low_gate]
+        if thresholds is not None and (position > thresholds[0] or close > thresholds[1] * peak):
+            return None
+        return 1 - position
 
 
 class FactorHistory:
@@ -46,7 +68,7 @@ class FactorHistory:
             counts = list(accumulate((int(c is not None) for c in closes), initial=0))
             self.stocks[symbol] = _Prices(closes, highs, counts)
 
-    def ranks(self, index: int, strategy: str, limit: int) -> list[tuple[str, float]]:
+    def ranks(self, index: int, strategy: str, limit: int, low_gate: str = "original") -> list[tuple[str, float]]:
         required = FACTOR_LOOKBACK[strategy]
         if index + 1 < required:
             return []
@@ -63,25 +85,31 @@ class FactorHistory:
             if strategy == "high52":
                 peak = max(stock.highs[index - 251:index + 1])
                 value = stock.closes[index] / peak
-            else:
+            elif strategy == "momentum_12_1":
                 start, end = stock.closes[index - 252], stock.closes[index - 21]
                 if start is None or end is None:
                     continue
                 value = end / start - 1
+            else:
+                value = stock.low_breakout(index, low_gate)
+                if value is None:
+                    continue
             ranks.append((symbol, value))
         ranks.sort(key=lambda pair: (-pair[1], pair[0]))
         return ranks[:limit]
 
-    def candidates(self, index: int, strategy: str, limit: int) -> list[Candidate]:
+    def candidates(self, index: int, strategy: str, limit: int, low_gate: str = "original") -> list[Candidate]:
         from .signals import Candidate
 
         candidates = []
-        for symbol, value in self.ranks(index, strategy, limit):
-            closes = self.stocks[symbol].closes
+        for symbol, value in self.ranks(index, strategy, limit, low_gate):
+            stock = self.stocks[symbol]
+            closes = stock.closes
             year = [c for c in closes[index - 251:index + 1] if c is not None]
             recent = closes[index - 20:index + 1]
             last, floor, peak = recent[-1], min(year), max(year)
             daily = [b / a - 1 for a, b in zip(recent, recent[1:])]
+            level = stock.previous_ceiling(index) if strategy == "low_breakout" else None
             candidates.append(Candidate(
                 symbol=symbol, date=self.days[index], score=100 * value,
                 range_position=(last - floor) / (peak - floor) if peak > floor else None,
@@ -89,5 +117,6 @@ class FactorHistory:
                 volatility=stdev(daily) * sqrt(252),
                 high_52w_ratio=value if strategy == "high52" else None,
                 momentum_12_1=value if strategy == "momentum_12_1" else None,
+                breakout_level=level, breakout_margin=last / level - 1 if level is not None else None,
             ))
         return candidates

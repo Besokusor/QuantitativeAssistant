@@ -27,25 +27,43 @@
     <p id="loading" class="empty">正在读取本地数据…</p>
     <section id="candidates" hidden>
       <div class="heading">
-        <div><h1>收盘选股观察</h1><p id="overview"></p></div>
-        <label class="dated">信号日期<select id="signal-date"></select></label>
+        <div><h1 id="scope-title">低位回升观察</h1><p id="scope-description">观察仍在年内低位、收盘已出现回升的股票。</p></div>
+        <div class="update-actions"><button id="update-market" type="button" class="primary"><span aria-hidden="true">↻</span> 一键更新</button>
+          <span class="update-universe">沪深 300 行情与筛选</span></div>
       </div>
-      <div id="research-evidence" class="research-evidence" aria-live="polite" hidden></div>
+      <div class="market-line">
+        <label class="dated">查看信号日<select id="signal-date"></select></label>
+        <span id="overview"></span>
+        <span id="market-state" role="status" aria-live="polite"></span>
+      </div>
+      <div id="offline-update" class="launch-help" hidden><strong>打开本机看板更新行情</strong>
+        <p>在项目文件夹中，Windows 双击「启动看板.cmd」，macOS 双击「启动看板.command」。浏览器打开后点击「一键更新」。</p>
+        <p>Linux 在项目目录运行 <code>python3 run.py dashboard --open</code>。</p>
+        <a href="http://127.0.0.1:8765/#candidates" target="_blank" rel="noopener">打开已启动的本机看板 ↗</a>
+      </div>
+      <div class="scopes" role="group" aria-label="候选观察范围">
+        <button type="button" data-scope="low" aria-pressed="true">低位回升</button>
+        <button type="button" data-scope="strength" aria-pressed="false">全池强度</button>
+        <button type="button" data-scope="all" aria-pressed="false">全部策略</button>
+      </div>
       <div class="desk">
         <article class="panel list-panel">
-          <div class="panel-heading"><h2>候选列表</h2><span class="muted" id="list-count"></span></div>
+          <div class="panel-heading"><h2 id="list-title">低位候选</h2><span class="muted" id="list-count"></span></div>
           <div class="filters">
             <label class="search"><span class="lens" aria-hidden="true"></span><input id="search" type="search" autocomplete="off" placeholder="搜索股票名称或代码" aria-label="搜索股票名称或代码"></label>
             <select id="strategy" aria-label="筛选策略"></select>
+            <select id="stock-sort" aria-label="候选排序"></select>
           </div>
+          <div id="breakout-access" hidden><button id="show-breakout" type="button"></button></div>
           <div class="table-scroll"><table class="stock-table">
-            <thead><tr><th scope="col">股票 / 代码</th><th scope="col" id="strategy-heading">入选策略 · 组内名次</th><th scope="col" id="rank-heading" class="num" hidden>组内排名</th><th scope="col" class="num">信号前<br>20 日涨幅</th><th scope="col" class="num">近 20 日<br>年化波动</th></tr></thead>
+            <thead><tr><th scope="col">股票 / 代码</th><th scope="col" id="strategy-heading">入选策略 · 组内名次</th><th scope="col" id="rank-heading" class="num" hidden>组内排名</th><th scope="col" class="num" title="0% 为近 252 个交易日最低收盘，100% 为最高收盘">年内区间位置<br>距最高收盘</th><th scope="col" class="num">信号前<br>20 日涨幅</th><th scope="col" class="num">近 20 日<br>年化波动</th></tr></thead>
             <tbody id="stocks"></tbody>
           </table></div>
           <div id="no-stocks" class="empty" hidden></div>
           <div id="pagination" class="pagination" hidden><span id="page-text"></span><div><button id="prev" aria-label="上一页">上一页</button><button id="next" aria-label="下一页">下一页</button></div></div>
         </article>
-        <aside id="detail" class="panel detail" aria-label="候选详情"></aside>
+        <aside class="detail-column" aria-label="候选详情"><div id="detail" class="panel detail"></div>
+          <div id="research-evidence" class="research-evidence" aria-live="polite" hidden></div></aside>
       </div>
     </section>
     <section id="diagnosis" hidden>
@@ -54,7 +72,9 @@
       <details class="archive"><summary>历史研究 · 三套策略的收益分解</summary><div id="diagnosis-content"></div></details>
     </section>
     <section id="validation" hidden>
-      <div class="heading"><div><h1>样本外验证</h1><p id="target"></p></div><button class="refresh" type="button">刷新报告</button></div>
+      <div class="heading"><div><h1>样本外验证</h1><p id="target"></p>
+        <a class="method-link" href="https://github.com/Besokusor/QuantitativeAssistant/blob/main/docs/opensource-design.md" target="_blank" rel="noopener noreferrer">策略与开源依据 ↗</a>
+      </div><button class="refresh" type="button">刷新报告</button></div>
       <div id="gate-research"></div>
       <div id="factor-research"></div>
       <div id="confirmation-content"></div>

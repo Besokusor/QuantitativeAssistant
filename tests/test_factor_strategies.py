@@ -21,6 +21,23 @@ def quotes(symbol, prices):
 
 
 class PriceFactorTests(unittest.TestCase):
+    def test_low_breakout_needs_first_close_above_prior_traded_highs(self):
+        rows = quotes("A", [25, 9] + [11] * 249 + [12, 13])
+        day = rows[-2].date
+        item, = rank_candidates(rows, day, strategy="low_breakout")
+        self.assertEqual(item.breakout_level, 11)
+        self.assertAlmostEqual(item.breakout_margin, 12 / 11 - 1)
+        self.assertAlmostEqual(item.score, 100 * (1 - (12 - 9) / (25 - 9)))
+        self.assertEqual(rank_candidates(rows, rows[-1].date, strategy="low_breakout"), [])
+        for idx, changes in ((-3, {"high": 12}), (-2, {"high": 13, "low": 10.5, "close": 11}),
+                             (-23, {"volume": 0})):
+            altered = rows.copy()
+            altered[idx] = replace(altered[idx], **changes)
+            self.assertEqual(rank_candidates(altered, day, strategy="low_breakout"), [])
+        strong = quotes("B", [13, 9] + [11] * 249 + [12, 13])
+        self.assertEqual(rank_candidates(strong, day, strategy="low_breakout"), [])
+        self.assertEqual(len(rank_candidates(strong, day, strategy="low_breakout", low_gate="none")), 1)
+
     def test_high52_uses_intraday_high_and_clips_past_and_future(self):
         rows = quotes("A", [10] * 255)
         rows[0] = replace(rows[0], high=100)
@@ -60,10 +77,17 @@ class PriceFactorTests(unittest.TestCase):
         for summary in report["strategies"]:
             key = summary["strategy"]
             self.assertIn(key, FACTOR_NAMES)
-            self.assertEqual(summary["phase_count"], 20)
+            if key == "low_breakout":
+                self.assertEqual(summary["phase_count"], 0)
+                self.assertEqual(summary["paired_recovery"]["mean_net_return"]["periods"], 0)
+            else:
+                self.assertEqual(summary["phase_count"], 20)
             for phase in summary["phases"]:
                 expected = evaluate(rows, strategy=key, anchor_lookback=274 + phase["offset"])
                 self.assertEqual(phase["periods"], expected.periods)
-                self.assertAlmostEqual(phase["mean_excess_return"], expected.mean_excess_return)
+                if expected.mean_excess_return is None:
+                    self.assertIsNone(phase["mean_excess_return"])
+                else:
+                    self.assertAlmostEqual(phase["mean_excess_return"], expected.mean_excess_return)
             self.assertEqual(summary["selected"], summary["measured"])
-            self.assertEqual(summary["paired_periods"], summary["periods"])
+            self.assertEqual(summary["paired_periods"], summary["active_periods"])

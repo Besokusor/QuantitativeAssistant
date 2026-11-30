@@ -6,13 +6,26 @@ const strategies = {
   recovery: {name: "低位反弹", reason: "股价高于 20 日均线，5 日和 20 日收益均为正。排名综合价格位置、反弹幅度与短期波动。"},
   trend: {name: "中期趋势回调", reason: "股价高于 20 日均线，最近 5 日回升。跳过最近一个月后，6 个月与 12 个月收益的均值为正，按风险调整后的动量排序。"},
   defensive: {name: "低波动回升", reason: "股价高于 20 日均线，最近 20 日上涨。优先展示过去一年日收益波动较低的股票。"},
+  low_breakout: {name: "低位首次突破 · 研究观察", reason: "最新收盘首次站上此前 20 个交易日的最高成交价，前一个交易日尚未突破其当时的通道。组内优先展示年内收盘区间位置较低的股票。"},
   high52: {name: "52周高点强度", reason: "在满足行情覆盖要求的股票中，按信号日收盘价与近 252 个交易日盘中最高价的比值排序。"},
   momentum_12_1: {name: "跳月截面动量", reason: "跳过最近 21 个交易日，按 T−252 到 T−21 的累计收益在当期股票池内排序。"},
 };
 const strategyOrder = Object.keys(strategies);
+const views = {
+  low: {title: "低位回升观察", list: "低位候选", description: "最近 252 个交易日，收盘处于区间下方 45%，较最高收盘至少回落 10%。各策略再检查回升条件。",
+    strategies: ["low_breakout", "recovery", "improved", "confirmed", "trend", "defensive"]},
+  strength: {title: "全池强度观察", list: "全池强度候选", description: "在整个股票池中比较接近 52 周高点的程度，或跳过最近一个月后的历史涨幅。",
+    strategies: ["high52", "momentum_12_1"]},
+  all: {title: "全部策略观察", list: "全部候选", description: "按股票合并各策略的入选记录。点击策略标签可查看该组名次、选股条件与验证结果。"}
+};
+let scope = "low";
+let sortContext;
+const sortLabels = {range:"年内位置 · 低到高", volatility:"短期波动 · 低到高", name:"股票名称", rank:"策略组内排名"};
 const pageSize = 8;
 let data, selected, page = 0, chartRequest, chartObserver;
 let offline;
+let updateTimer, updateInFlight = false, followingUpdate = false, updateFailures = 0;
+let checkBeforeSubmit = false, reloadPending = false;
 
 async function readDashboard() {
   const embedded = $("offline-data");
@@ -42,6 +55,112 @@ function showWarnings(dataset) {
   html("alerts", warnings.map(w => '<p class="notice">' + escapeHtml(w) + '</p>').join(""));
 }
 
+function setUpdateMessage(status, text) {
+  const state = $("market-state");
+  state.dataset.status = status;
+  state.textContent = text;
+}
+
+function setUpdateButton(label, disabled) {
+  const button = $("update-market");
+  button.textContent = label;
+  button.disabled = disabled;
+}
+
+function showDashboard(latest, day) {
+  data = latest;
+  showWarnings(data);
+  html("signal-date", data.dates.length ? data.dates.map(d => '<option>' + escapeHtml(d) + '</option>').join("") : '<option>暂无日期</option>');
+  $("signal-date").disabled = !data.dates.length;
+  if (data.dates.includes(day)) $("signal-date").value = day;
+  changeDate();
+  renderDiagnosis();
+  renderValidation();
+  renderRelapses();
+  renderConfirmation();
+}
+
+async function updateMarket(method) {
+  if (offline || updateInFlight || (method === "POST" && followingUpdate)) return;
+  updateInFlight = true;
+  clearTimeout(updateTimer);
+  setUpdateButton(method === "POST" ? "正在提交…" : "正在检查…", true);
+  let delay = 0;
+  try {
+    const options = method === "POST" ? {method, headers: {"Content-Type": "application/json"}, body: "{}"} : {method};
+    const response = await fetch("/api/update", {...options, cache:"no-store"});
+    const result = await response.json();
+    if (!["idle","running","success","error"].includes(result.status)) throw Error("invalid update status");
+    if (!response.ok && result.status !== "running" && result.status !== "error") throw Error("update service");
+    const day = result.trade_date || result.date || result.result?.date;
+    const stamp = day ? " · 行情截至 " + day : "";
+    if (result.status === "running") {
+      followingUpdate = true;
+      setUpdateButton("更新中…", true);
+      setUpdateMessage("running", (result.message || result.stage || "正在更新沪深 300") + stamp);
+      delay = 1800;
+    } else if (result.status === "success") {
+      const mustReload = followingUpdate || method === "POST" || reloadPending || (day && !data.dates.includes(day)) || data.snapshot_label;
+      followingUpdate = false;
+      const counts = Object.values(result.counts || {});
+      const count = result.total_candidates ?? result.result?.total_candidates ??
+        (counts.length && counts.every(known) ? counts.reduce((total, n) => total + n, 0) : null);
+      if (mustReload) {
+        reloadPending = true;
+        const latest = await readDashboard();
+        $("search").value = "";
+        $("strategy").value = "";
+        showDashboard(latest, day || latest.dates[0]);
+        reloadPending = false;
+      }
+      setUpdateButton("一键更新", false);
+      setUpdateMessage("success", "更新完成" + stamp +
+        (known(result.universe_size) ? " · " + result.universe_size + " 只股票" : "") +
+        (known(count) ? " · " + count + " 条策略入选记录" : ""));
+    } else {
+      followingUpdate = false;
+      reloadPending = false;
+      setUpdateButton(result.status === "error" ? "重新更新" : "一键更新", false);
+      setUpdateMessage(result.status, result.status === "error" ? (result.message || "更新失败，可重试") + stamp :
+        (data.dates[0] ? "本地最新信号日 " + data.dates[0] : "等待首次行情更新"));
+    }
+    updateFailures = 0;
+    checkBeforeSubmit = false;
+  } catch {
+    // A lost POST response can still mean the job started. Reconnect with GET.
+    if (method === "POST") followingUpdate = true;
+    updateFailures++;
+    checkBeforeSubmit = true;
+    if ((followingUpdate || reloadPending) && updateFailures <= 3) {
+      delay = 2500;
+      setUpdateButton("正在连接…", true);
+      setUpdateMessage("running", "连接中断，正在重新核对更新进度。");
+    } else {
+      setUpdateButton("检查更新服务", false);
+      setUpdateMessage("error", "暂时无法读取更新状态，请检查本机服务后重试。");
+    }
+  } finally {
+    updateInFlight = false;
+    if (delay) updateTimer = setTimeout(() => updateMarket("GET"), delay);
+  }
+}
+
+function connectUpdate() {
+  const button = $("update-market");
+  if (offline) {
+    button.setAttribute("aria-controls", "offline-update");
+    button.setAttribute("aria-expanded", "false");
+    setUpdateMessage("idle", "离线快照 · 更新需打开本机看板");
+    button.onclick = () => {
+      $("offline-update").hidden = !$("offline-update").hidden;
+      button.setAttribute("aria-expanded", String(!$("offline-update").hidden));
+    };
+    return;
+  }
+  button.onclick = () => updateMarket(checkBeforeSubmit || reloadPending ? "GET" : "POST");
+  updateMarket("GET");
+}
+
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (c) =>
   ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"})[c]);
 const known = (n) => typeof n === "number" && Number.isFinite(n);
@@ -55,6 +174,14 @@ const badge = (s) => '<span class="pill ' + (Object.hasOwn(strategies, s) ? s : 
 const key = (r) => [r.date, r.strategy, r.symbol].join("|");
 const html = (id, text) => { $(id).innerHTML = text; };
 const filteredDate = () => data.candidates.filter(r => r.date === $("signal-date").value);
+const inScope = s => !views[scope].strategies || views[scope].strategies.includes(s);
+
+function candidateRows(rows, filter) {
+  const result = rows.filter(r => inScope(r.strategy) && (!filter || r.strategy === filter));
+  if (scope !== "low" || filter) return result;
+  const core = new Set(result.filter(r => r.strategy !== "low_breakout").map(r => r.symbol));
+  return result.filter(r => core.has(r.symbol));
+}
 
 function setTab() {
   const requested = location.hash.slice(1);
@@ -96,25 +223,27 @@ async function refreshReports() {
 }
 
 function changeDate() {
-  const rows = filteredDate();
+  const rows = filteredDate().filter(r => inScope(r.strategy));
   const day = $("signal-date").value;
   const runs = data.runs?.[day] || {};
-  const available = [...new Set([...Object.keys(runs), ...rows.map(r => r.strategy)])];
+  const available = [...new Set([...Object.keys(runs).filter(inScope), ...rows.map(r => r.strategy)])];
   available.sort((a, b) => strategyOrder.indexOf(a) - strategyOrder.indexOf(b));
-  const missing = strategyOrder.filter(s => !available.includes(s));
+  const missing = strategyOrder.filter(s => inScope(s) && !available.includes(s));
   const previous = $("strategy").value;
-  html("strategy", '<option value="">全部策略</option>' + available.map(s =>
+  html("strategy", '<option value="">范围内全部策略</option>' + available.map(s =>
     '<option value="' + escapeHtml(s) + '">' + escapeHtml(label(s)) +
     (runs[s]?.count === 0 ? " · 0 只" : "") + '</option>').join("") +
     (missing.length ? '<optgroup label="该日期无运行记录">' + missing.map(s =>
       '<option value="' + escapeHtml(s) + '">' + escapeHtml(label(s)) + '</option>').join("") + '</optgroup>' : ""));
   $("strategy").value = available.includes(previous) || missing.includes(previous) ? previous : "";
-  const uniqueStocks = new Set(rows.map(r => r.symbol)).size;
+  const uniqueStocks = new Set(candidateRows(rows, "").map(r => r.symbol)).size;
   const sizes = [...new Set(Object.values(runs).map(s => s.universe_size).filter(known))];
-  $("overview").textContent = !data.dates.length ? "尚无筛选快照。" :
-    (available.length ? available.length + " 套策略有记录 · " : "") +
-    uniqueStocks + " 只股票入选" + (sizes.length === 1 ? " · 记录的股票池规模 " + sizes[0] + " 只" : "") +
-    "。各策略独立排名。";
+  $("scope-title").textContent = views[scope].title;
+  $("scope-description").textContent = views[scope].description;
+  $("list-title").textContent = views[scope].list;
+  $("overview").textContent = !data.dates.length ? "尚无筛选快照" :
+    (sizes.length === 1 ? "股票池 " + sizes[0] + " 只 · " : "") +
+    (available.length ? "当前范围 " + available.length + " 套策略 · " : "") + (scope === "low" ? "主名单 " : "") + uniqueStocks + " 只";
   page = 0;
   renderList();
 }
@@ -122,23 +251,45 @@ function changeDate() {
 function renderList() {
   const query = $("search").value.trim().toLowerCase();
   const filter = $("strategy").value;
-  const rows = filteredDate().filter(r => (!filter || r.strategy === filter) &&
-    (r.symbol + " " + r.name).toLowerCase().includes(query));
+  const sort = $("stock-sort"), context = scope + "|" + filter;
+  if (context !== sortContext) {
+    const modes = filter ? ["rank","range","volatility","name"] :
+      scope === "low" ? ["range","volatility","name"] : ["name","range","volatility"];
+    sort.innerHTML = modes.map(key => '<option value="' + key + '">' + sortLabels[key] + '</option>').join("");
+    sort.value = modes[0];
+    sortContext = context;
+  }
+  const datedRows = filteredDate();
+  const rows = candidateRows(datedRows, filter).filter(r => (r.symbol + " " + r.name).toLowerCase().includes(query));
+  const observed = datedRows.filter(r => r.strategy === "low_breakout");
+  $("breakout-access").hidden = scope !== "low" || Boolean(filter) || !observed.length;
+  if (!$("breakout-access").hidden) {
+    $("show-breakout").textContent = "另看低位首次突破研究观察（" + observed.length + " 只）";
+    $("show-breakout").onclick = () => {
+      $("strategy").value = "low_breakout";
+      $("search").value = "";
+      page = 0;
+      renderList();
+    };
+  }
   const byStock = new Map();
   for (const row of rows) {
     if (!byStock.has(row.symbol)) byStock.set(row.symbol, []);
     byStock.get(row.symbol).push(row);
   }
   const stocks = [...byStock.values()];
-  for (const group of stocks) group.sort((a, b) => label(a.strategy).localeCompare(label(b.strategy), "zh-CN"));
-  stocks.sort((a, b) => (filter ? a[0].rank - b[0].rank : 0) ||
+  for (const group of stocks) group.sort((a, b) => Number(a.strategy === "low_breakout") - Number(b.strategy === "low_breakout") ||
+    label(a.strategy).localeCompare(label(b.strategy), "zh-CN"));
+  const sortField = {range: "range_position", volatility: "volatility", rank: "rank"}[sort.value];
+  const sortValue = r => known(r[sortField]) ? r[sortField] : Infinity;
+  stocks.sort((a, b) => (sortField ? sortValue(a[0]) - sortValue(b[0]) : 0) ||
     (a[0].name || a[0].symbol).localeCompare(b[0].name || b[0].symbol, "zh-CN") ||
     a[0].symbol.localeCompare(b[0].symbol));
   const pages = Math.max(1, Math.ceil(stocks.length / pageSize));
   page = Math.min(Math.max(0, page), pages - 1);
   const visible = stocks.slice(page * pageSize, (page + 1) * pageSize);
   selected = visible.flat().find(r => selected && key(r) === key(selected)) || visible[0]?.[0] || null;
-  $("list-count").textContent = stocks.length + " 只股票 · " + (filter ? "按组内名次" : "按名称排序");
+  $("list-count").textContent = stocks.length + " 只股票";
   $("strategy-heading").textContent = filter ? "策略" : "入选策略 · 组内名次";
   $("rank-heading").hidden = !filter;
   html("stocks", visible.map((group, i) => {
@@ -151,13 +302,16 @@ function renderList() {
         '，组内第 ' + s.rank + ' 名">' + escapeHtml(label(s.strategy)) + ' · ' + s.rank + '</button>';
     }).join("");
     return '<tr data-i="' + i + '"' + (groupSelected ? ' class="selected"' : '') +
-      '><td><button type="button" class="stock-name" aria-pressed="' + groupSelected + '">' +
+      '><td class="stock-id"><button type="button" class="stock-name" aria-pressed="' + groupSelected + '">' +
       escapeHtml(r.name || r.symbol) + '</button>' +
       (r.name ? '<span class="ticker">' + escapeHtml(r.symbol.toUpperCase()) + '</span>' : '') +
-      '</td><td>' + (filter ? badge(r.strategy) + '</td><td class="num">' + r.rank :
+      '</td><td class="stock-strategies" data-rank="' + (filter ? '第 ' + r.rank + ' 名' : '') + '">' +
+      (filter ? badge(r.strategy) + '</td><td class="num stock-rank">' + r.rank :
         '<div class="strategy-choices">' + choices + '</div>') +
-      '</td><td class="num ' + tone(r.momentum) + '">' + percent(r.momentum, 1, true) +
-      '</td><td class="num">' + percent(r.volatility) + '</td></tr>';
+      '</td><td class="num" data-label="年内区间位置"><b class="range-cell">' + percent(r.range_position) +
+      '</b><small class="from-high">距高 ' + percent(r.drawdown) + '</small></td><td class="num ' + tone(r.momentum) +
+      '" data-label="前20日涨幅">' + percent(r.momentum, 1, true) +
+      '</td><td class="num" data-label="20日年化波动">' + percent(r.volatility) + '</td></tr>';
   }).join(""));
   $("stocks").onclick = (event) => {
     const tr = event.target.closest("tr[data-i]");
@@ -172,6 +326,8 @@ function renderList() {
       }
     }
     const numeric = tr.querySelectorAll("td.num");
+    numeric[numeric.length - 3].querySelector(".range-cell").textContent = percent(selected.range_position);
+    numeric[numeric.length - 3].querySelector(".from-high").textContent = "距高 " + percent(selected.drawdown);
     const momentum = numeric[numeric.length - 2], volatility = numeric[numeric.length - 1];
     momentum.textContent = percent(selected.momentum, 1, true);
     momentum.className = "num " + tone(selected.momentum);
@@ -206,8 +362,9 @@ function renderEvidence(strategy) {
     const panels = [...(data.factor_validation?.panels || []), ...(data.validation?.panels || [])];
     const found = panels.map(p => [p, p.strategies?.find(s => s.strategy === strategy)]).filter(([, s]) => s);
     if (found.length) {
-      summary = found.map(([p, s]) => (p.label || p.id) + " · " + (s.measured_periods ?? s.periods ?? s.active_periods) +
-        " 期、" + s.measured + " 笔可测，20 日平均净超额 " + points(s.mean_excess_return) + " 个百分点").join("。") + "。";
+      summary = found.map(([p, s]) => (p.label || p.id) + " · " + (s.active_periods ?? s.measured_periods ?? s.periods) +
+        (known(s.periods) ? "/" + s.periods : "") + " 个有信号期、" + s.measured +
+        " 笔可测，20 日平均净超额 " + points(s.mean_excess_return) + " 个百分点").join("。") + "。";
       if (strategy === "improved" && data.validation?.verdict) summary += data.validation.verdict + "。";
       if (found.every(([, s]) => known(s.phase_count) && known(s.ci_low) && known(s.ci_high) && s.ci_low <= 0 && s.ci_high >= 0)) {
         summary += "各样本原起点净超额的 95% 区间均含零。";
@@ -227,26 +384,34 @@ function renderDetail() {
     return;
   }
   const r = selected;
-  const factors = [["信号前 5 日涨幅",r.rebound],["信号前 20 日涨幅",r.momentum],["近 20 日年化波动",r.volatility],
+  const factors = [["组内排序分",r.score],["信号前 5 日涨幅",r.rebound],["信号前 20 日涨幅",r.momentum],["近 20 日年化波动",r.volatility],
     ["收盘 / 52 周盘中高点",r.high_52w_ratio],["跳月 12–1 动量",r.momentum_12_1],
     ["一年年化波动",r.long_volatility],["跳月 6 月收益",r.trend_6m],["跳月 12 月收益",r.trend_12m],
     ["上涨日占比",r.up_day_share],["剔除最大涨幅日收益",r.ex_best_return],["前 10 日收益",r.first_10d],
     ["后 10 日收益",r.last_10d],["路径效率",r.path_efficiency]].filter(([,v]) => known(v));
   const name = escapeHtml(r.name || r.symbol);
+  const range = known(r.range_position) ? '<div class="price-position"><label for="year-position">252 日收盘区间位置</label><b>' +
+    percent(r.range_position) + '</b><meter id="year-position" min="0" max="1" value="' + r.range_position +
+    '"></meter><span>最低收盘 0%</span><span>最高收盘 100%</span></div>' : "";
+  const breakout = known(r.breakout_level) && known(r.breakout_margin) ? '<p class="breakout-reference">前 20 日突破参考价 <strong>' +
+    r.breakout_level.toFixed(2) + '</strong>，信号日收盘高出该价 <strong>' + percent(r.breakout_margin, 2) + '</strong>。</p>' : "";
   const research = r.strategy === "improved" ? '<p class="citations">研究依据　' +
     '<a href="https://academic.oup.com/rfs/article/27/7/2171/1578455" target="_blank" rel="noopener noreferrer">价格路径连续性</a> · ' +
     '<a href="https://doi.org/10.1080/23322039.2026.2700045" target="_blank" rel="noopener noreferrer">A 股最大日收益</a></p>' : '';
   html("detail", '<div class="detail-top"><div><p class="eyebrow">候选详情</p><h2>' + name +
-    '</h2><span class="ticker">' + escapeHtml(r.symbol.toUpperCase()) + '</span></div>' + badge(r.strategy) +
-    '</div><dl class="metrics"><div><dt>组内排序分</dt><dd>' + (known(r.score) ? r.score.toFixed(1) : '—') +
-    '</dd></div><div><dt>252 日区间位置</dt><dd>' + percent(r.range_position) +
+    '</h2><span class="ticker">' + escapeHtml(r.symbol.toUpperCase()) + ' · ' + escapeHtml(r.date) + '</span></div><div class="detail-rank">' +
+    badge(r.strategy) + '<span>组内第 ' + r.rank + ' 名</span></div>' +
+    '</div><dl class="metrics"><div><dt>信号前 20 日涨幅</dt><dd class="' + tone(r.momentum) + '">' + percent(r.momentum, 1, true) +
+    '</dd></div><div><dt>近 20 日年化波动</dt><dd>' + percent(r.volatility) +
     '</dd></div><div><dt>距最高收盘</dt><dd>' + percent(r.drawdown) + '</dd></div></dl>' +
-    '<div class="subsection"><div class="chart-head"><h3>252 日收盘走势</h3><span class="muted">复权收盘 · MA20</span></div>' +
-    '<div id="chart" class="chart-holder"><p class="muted">正在读取价格…</p></div></div>' +
+    range +
     '<div class="subsection"><h3>入选理由</h3><p class="reason">' + escapeHtml(strategies[r.strategy]?.reason || "来源文件提供该策略的排名与因子。") +
-    '</p><dl class="factor-list">' + factors.map(([name,v]) => '<div><dt>' + escapeHtml(name) +
-      '</dt><dd>' + (name === "路径效率" ? v.toFixed(3) : percent(v)) + '</dd></div>').join("") + '</dl>' +
-      research + '</div>' + (r.strategy === "confirmed" ? '<div class="subsection"><h3>信号日行业与财报</h3>' + factorEvidence(r) + '</div>' : ''));
+    '</p>' + breakout + '</div><div class="subsection"><div class="chart-head"><h3>复权收盘走势</h3>' +
+    '<select id="chart-window" aria-label="图表交易日窗口"><option value="252">近 252 日</option><option value="60">近 60 日</option></select></div>' +
+    '<div id="chart" class="chart-holder"><p class="muted">正在读取价格…</p></div></div>' +
+    '<details class="factor-details"><summary>查看全部评分因子</summary><dl class="factor-list">' + factors.map(([name,v]) => '<div><dt>' + escapeHtml(name) +
+      '</dt><dd>' + (name === "组内排序分" ? v.toFixed(2) : name === "路径效率" ? v.toFixed(3) : percent(v)) + '</dd></div>').join("") + '</dl>' +
+      research + '</details>' + (r.strategy === "confirmed" ? '<details class="factor-details"><summary>信号日行业与财报</summary>' + factorEvidence(r) + '</details>' : ''));
   chartRequest = new AbortController();
   loadChart(r, chartRequest.signal);
 }
@@ -260,13 +425,18 @@ async function loadChart(r, signal) {
       html("chart", '<p class="empty">暂无该股票截至信号日的可用日线。</p>');
       return;
     }
-    drawChart(points, r.date);
+    const plot = () => {
+      if (chartObserver) chartObserver.disconnect();
+      drawChart(points.slice(-Number($("chart-window").value)), r.date, r.breakout_level);
+    };
+    $("chart-window").onchange = plot;
+    plot();
   } catch (error) {
     if (!signal.aborted) html("chart", '<p class="empty">价格文件读取失败，请检查本地行情。</p>');
   }
 }
 
-function drawChart(series, signalDay) {
+function drawChart(series, signalDay, breakoutLevel) {
   const dates = series.map(row => row[0]), prices = series.map(row => row[1]), ma = series.map(row => row[2]);
   const closes = prices.filter(known);
   const peak = prices.indexOf(Math.max(...closes)), floor = prices.indexOf(Math.min(...closes));
@@ -275,11 +445,13 @@ function drawChart(series, signalDay) {
   if (signal >= 0 && known(prices[signal])) marks.push([signal, "信号日", "#224b41"]);
   html("chart", '<canvas role="img" aria-label="复权收盘走势"></canvas><div class="chart-caption"><span>' +
     escapeHtml(dates[0]) + '</span><span>' + escapeHtml(dates.at(-1)) + '</span></div>' +
-    '<div class="chart-legend"><span>复权收盘</span><span>20 日均线</span></div>' +
+    '<div class="chart-legend"><span>复权收盘</span><span>20 日均线</span>' +
+    (known(breakoutLevel) ? '<span class="breakout-key">突破参考价</span>' : '') + '</div>' +
     '<p class="chart-marks">' + marks.map(([i, label]) => label + ' ' + escapeHtml(dates[i]) +
       ' · ' + prices[i].toFixed(2)).join('　') + '</p><p id="chart-value" class="chart-value"></p>');
   const canvas = $("chart").querySelector("canvas");
   const values = [...closes, ...ma.filter(known)];
+  if (known(breakoutLevel)) values.push(breakoutLevel);
   const min = Math.min(...values), max = Math.max(...values);
   const pad = 0.06 * (max-min || max || 1);
   const lo = min - pad, hi = max + pad;
@@ -321,6 +493,10 @@ function drawChart(series, signalDay) {
     }
     line(prices, "#24765c", 1.8);
     line(ma, "#b16d24", 1.3);
+    if (known(breakoutLevel) && signal >= 0) {
+      ctx.beginPath(); ctx.moveTo(x(Math.max(0, signal - 20)), y(breakoutLevel)); ctx.lineTo(x(signal), y(breakoutLevel));
+      ctx.setLineDash([4,3]); ctx.strokeStyle = "#65538b"; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+    }
     for (const [i, label, color] of marks) {
       ctx.beginPath(); ctx.arc(x(i), y(prices[i]), 3, 0, 2*Math.PI);
       ctx.fillStyle = color; ctx.fill();
@@ -634,12 +810,13 @@ function renderGateResearch() {
 function renderFactorResearch() {
   const report = data.factor_validation;
   if (!Array.isArray(report?.panels)) return reportEmpty("factor-research", "factor-validation.json");
-  const rows = report.panels.flatMap(p => (p.strategies || []).map(r => [p.label, r.label,
-    r.periods, points(r.mean_excess_return), points(r.ci_low) + " 至 " + points(r.ci_high),
+  const rows = report.panels.flatMap(p => (p.strategies || []).map(r => [p.label,
+    r.strategy === "low_breakout" ? label(r.strategy) : r.label,
+    (r.active_periods ?? "—") + "/" + r.periods, points(r.mean_excess_return), points(r.ci_low) + " 至 " + points(r.ci_high),
     points(r.phase_median), r.positive_phases + "/" + r.phase_count]));
-  html("factor-research", '<article class="panel report-panel"><h2>52 周高点与跳月动量</h2>' +
-    '<p>每次从全池选排名前十的股票。原起点报告对同日股票池的平均净超额与约 95% 区间，最后两列汇总所有起点。收益差以百分点计。</p>' +
-    reportTable(["复验样本","策略","原起点期数","原起点超额","原起点区间","20 起点中位数","跑赢全池的起点"], rows) +
+  html("factor-research", '<article class="panel report-panel"><h2>价格策略的跨起点复验</h2>' +
+    '<p>每套规则从符合自身条件的股票中选取至多十只。原起点报告对同日股票池的平均净超额与约 95% 区间，最后两列汇总所有起点。收益差以百分点计。</p>' +
+    reportTable(["复验样本","策略","有信号期 / 全部期","原起点超额","原起点区间","20 起点中位数","跑赢全池的起点"], rows) +
     '<p class="note">' + escapeHtml(report.note) + '</p></article>');
 }
 
@@ -684,12 +861,15 @@ function renderValidation() {
 
 async function init() {
   try {
-    data = await readDashboard();
-    showWarnings(data);
-    html("signal-date", data.dates.length ? data.dates.map(d => '<option>' + escapeHtml(d) + '</option>').join("") : '<option>暂无日期</option>');
-    $("signal-date").disabled = !data.dates.length;
+    showDashboard(await readDashboard());
     $("signal-date").addEventListener("change", changeDate);
-    for (const id of ["strategy","search"]) $(id).addEventListener(id === "search" ? "input" : "change", () => {page=0;renderList();});
+    for (const button of document.querySelectorAll("[data-scope]")) button.addEventListener("click", () => {
+      scope = button.dataset.scope;
+      for (const b of document.querySelectorAll("[data-scope]")) b.setAttribute("aria-pressed", String(b === button));
+      $("strategy").value = "";
+      changeDate();
+    });
+    for (const id of ["strategy","stock-sort","search"]) $(id).addEventListener(id === "search" ? "input" : "change", () => {page=0;renderList();});
     $("prev").addEventListener("click", () => {page--;renderList();});
     $("next").addEventListener("click", () => {page++;renderList();});
     addEventListener("hashchange", () => {
@@ -697,13 +877,9 @@ async function init() {
       refreshReports();
     });
     for (const button of document.querySelectorAll(".refresh")) button.addEventListener("click", refreshReports);
-    changeDate();
-    renderDiagnosis();
-    renderValidation();
-    renderRelapses();
-    renderConfirmation();
     $("loading").hidden = true;
     setTab();
+    connectUpdate();
   } catch {
     $("loading").textContent = "无法读取研究数据，请检查本地服务后刷新页面。";
   }

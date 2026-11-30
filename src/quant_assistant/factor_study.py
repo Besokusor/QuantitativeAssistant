@@ -1,9 +1,10 @@
-"""Replay two literature-based price signals on the existing, fixed research cohorts."""
+"""Replay price signals on the existing, fixed research cohorts."""
 
 import argparse
 import csv
 import json
 from bisect import bisect_left
+from itertools import chain
 from pathlib import Path
 from statistics import median
 from tempfile import NamedTemporaryFile
@@ -13,6 +14,7 @@ from .diagnosis import market_sessions, path_marks
 from .evaluation import _has_history, _net_return
 from .factor_signals import FACTOR_NAMES, FactorHistory
 from .holdout_data import N_STOCKS, PANELS, panel_symbols
+from .signals import rank_candidates
 from .validation import FEE, HORIZON, STUDY_WARMUP, TOP, mean_or_none, paired_interval
 
 
@@ -39,8 +41,14 @@ def study_panel(bars, panel, members, missing):
     history = FactorHistory(days, sessions)
     offsets = [[] for _ in range(HORIZON)]
     for index in range(start, len(days) - HORIZON):
-        # Fix both rankings while only the signal-day history is visible to the formulas.
+        # Fix the rankings before reading forward labels. The historical control is
+        # needed only on the original offset for paired comparisons to low breakout.
         picks = {key: [symbol for symbol, _ in history.ranks(index, key, TOP)] for key in FACTOR_NAMES}
+        if (index - start) % HORIZON == 0:
+            window = sessions[index - STUDY_WARMUP + 1:index + 1]
+            control = rank_candidates(chain.from_iterable(s.values() for s in window), days[index],
+                                      TOP, strategy="recovery")
+            picks["recovery"] = [c.symbol for c in control]
         returns, hits = {}, {}
         for symbol in sessions[index]:
             if not _has_history(traded[symbol], index):
@@ -85,6 +93,18 @@ def study_panel(bars, panel, members, missing):
             "phase_min": min(measured_phases, default=None), "phase_max": max(measured_phases, default=None),
             "phases": phases,
         })
+        if key == "low_breakout":
+            comparison = {}
+            for metric in ("mean_net_return", "continued_rate"):
+                diffs = []
+                for observation in original:
+                    pair = observation["strategies"]
+                    candidate, control = pair[key][metric], pair["recovery"][metric]
+                    diffs.append(candidate - control if candidate is not None and control is not None else None)
+                low, high = paired_interval(diffs)
+                comparison[metric] = {"periods": sum(d is not None for d in diffs), "delta": mean_or_none(diffs),
+                                      "ci_low": low, "ci_high": high}
+            strategies[-1]["paired_recovery"] = comparison
     return {"id": panel.key, "label": panel.label, "universe_size": len(members),
             "missing_symbols": sorted(missing), "period_start": original[0]["signal"],
             "period_end": original[-1]["exit"], "strategies": strategies}
@@ -103,7 +123,7 @@ def run_factor_study(data_dir: Path, out: Path | None = None) -> dict:
                 missing = {r["symbol"] for r in csv.DictReader(handle)}
         panels.append(study_panel(read_bars(folder / "prices.csv"), panel, members, missing))
     result = {
-        "schema_version": 1, "title": "全池价格因子历史复验", "horizon": HORIZON, "top": TOP,
+        "schema_version": 1, "title": "价格因子与低位突破的历史复验", "horizon": HORIZON, "top": TOP,
         "cost_bps": FEE * 10000,
         "note": "两组沿用已研究的冻结股票池。原起点每20日选前十，次日开盘至第20日收盘，单边10基点。"
                 "收益及超额按同日等权，区间采用连续三期区组重采样。20个起点共享行情，用于观察起点敏感性。"

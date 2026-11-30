@@ -1,4 +1,4 @@
-"""Read-only local dashboard for exported candidate and validation results."""
+"""Local dashboard for candidate snapshots, validation and user-triggered updates."""
 
 import csv
 import json
@@ -7,13 +7,17 @@ import re
 import sqlite3
 from datetime import date
 from functools import lru_cache, partial
+from hashlib import sha256
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+from urllib.request import urlopen
+import webbrowser
 
 from .snapshots import CHART_HISTORY, chart_window, managed_exports, read_chart, read_screens
 from .portable import PACKAGE, SNAPSHOT, bundled_snapshot, has_local_dashboard, snapshot_chart
+from .dashboard_updates import MarketUpdates
 
 
 _ASSETS = {
@@ -133,6 +137,10 @@ def dashboard_data(directory: Path, *, include_reference_reports: bool = False) 
     confirmation = _report(directory, "confirmation-validation.json", None, warnings)
     # A fresh watchlist can use the published study; its candidates always come from the selected directory.
     if include_reference_reports and SNAPSHOT.exists():
+        if not (directory / "diagnosis.json").exists():
+            diagnosis = bundled_snapshot()["dashboard"].get("diagnosis")
+        if not (directory / "relapses.json").exists():
+            relapses = bundled_snapshot()["dashboard"].get("relapses")
         if not (directory / "validation.json").exists():
             validation = bundled_snapshot()["dashboard"].get("validation")
         if not (directory / "confirmation-validation.json").exists():
@@ -192,9 +200,10 @@ def chart_data(directory: Path, symbol: str, day: str, strategy: str | None = No
 
 
 class _DashboardHandler(BaseHTTPRequestHandler):
-    def __init__(self, *args, directory, sample_if_empty=False, **kwargs):
+    def __init__(self, *args, directory, sample_if_empty=False, updates=None, **kwargs):
         self.directory = directory
         self.sample_if_empty = sample_if_empty
+        self.updates = updates
         super().__init__(*args, **kwargs)
 
     def _reply(self, status, content_type, body):
@@ -218,7 +227,9 @@ class _DashboardHandler(BaseHTTPRequestHandler):
                 self._reply(200, content_type, (Path(__file__).parent / "web" / filename).read_bytes())
                 return
             use_sample = self.sample_if_empty and not has_local_dashboard(self.directory)
-            if url.path == "/api/dashboard":
+            if url.path == "/api/update" and self.updates is not None:
+                result = {**self.updates.snapshot(), "workspace": _workspace_id(self.directory)}
+            elif url.path == "/api/dashboard":
                 result = (bundled_snapshot()["dashboard"] if use_sample
                           else dashboard_data(self.directory, include_reference_reports=True))
             elif url.path == "/api/chart":
@@ -240,12 +251,67 @@ class _DashboardHandler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
+    def do_POST(self):
+        if self.path != "/api/update" or self.updates is None:
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        port = self.server.server_port
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if port == 80:
+            hosts.update(("localhost", "127.0.0.1"))
+        host, origin = self.headers.get("Host", "").lower(), self.headers.get("Origin")
+        if host not in hosts or (origin is not None and origin != f"http://{host}"):
+            self.send_error(HTTPStatus.FORBIDDEN)
+            return
+        if self.headers.get_content_type() != "application/json":
+            self.send_error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 64 or json.loads(self.rfile.read(length)) != {}:
+                raise ValueError()
+        except (ValueError, UnicodeError):
+            self.send_error(HTTPStatus.BAD_REQUEST)
+            return
+        result = self.updates.start()
+        self._reply(HTTPStatus.ACCEPTED, "application/json; charset=utf-8", json.dumps(result).encode())
 
-def serve(data_dir: Path | None, host: str = "127.0.0.1", port: int = 8765) -> None:
-    handler = partial(_DashboardHandler, directory=Path(data_dir or "data").resolve(),
+
+def _workspace_id(directory):
+    return sha256(str(directory).encode("utf-8")).hexdigest()[:16]
+
+def _is_workspace_server(url, directory):
+    try:
+        with urlopen(url + "api/update", timeout=2) as r:
+            info = json.load(r)
+        return info.get("application") == "quant-assistant" and info.get("workspace") == _workspace_id(directory)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def serve(data_dir: Path | None, host: str = "127.0.0.1", port: int = 8765, *, open_browser=False) -> None:
+    directory = Path(data_dir or "data").resolve()
+    handler = partial(_DashboardHandler, directory=directory, updates=MarketUpdates(directory),
                       sample_if_empty=data_dir is None)
-    with ThreadingHTTPServer((host, port), handler) as server:
-        print(f"研究页面 http://{host}:{server.server_port}/", flush=True)
+    ports = range(port, min(port + 10, 65536)) if open_browser and port else [port]
+    for candidate_port in ports:
+        try:
+            server = ThreadingHTTPServer((host, candidate_port), handler)
+            break
+        except OSError:
+            if not open_browser:
+                raise
+            url = f"http://{host}:{candidate_port}/"
+            if _is_workspace_server(url, directory):
+                webbrowser.open(url)
+                return
+    else:
+        server = ThreadingHTTPServer((host, 0), handler)
+    with server:
+        url = f"http://{host}:{server.server_port}/"
+        print(f"研究页面 {url}", flush=True)
+        if open_browser:
+            webbrowser.open(url)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

@@ -53,6 +53,8 @@ class Candidate:
     last_10d: float | None = None
     high_52w_ratio: float | None = None
     momentum_12_1: float | None = None
+    breakout_level: float | None = None
+    breakout_margin: float | None = None
 
 
 def _long_volatility(window: list[float | None]) -> float | None:
@@ -162,7 +164,7 @@ def rank_candidates(
     if len(dates) < required:
         return []
     if strategy in FACTOR_LOOKBACK:
-        return FactorHistory(dates, [by_date[d] for d in dates]).candidates(len(dates) - 1, strategy, limit)
+        return FactorHistory(dates, [by_date[d] for d in dates]).candidates(len(dates) - 1, strategy, limit, low_gate)
     # Sparse weekly/monthly inputs must not be mistaken for a one-year daily series.
     if (dates[-1] - dates[0]).days > round(410 * required / LOOKBACK) or any(
         (right - left).days > 21 for left, right in zip(dates, dates[1:])

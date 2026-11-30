@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "title": "全池价格因子历史复验",
+  "title": "价格因子与低位突破的历史复验",
   "horizon": 20,
   "top": 10,
   "cost_bps": 10.0,
@@ -301,6 +301,164 @@
               "mean_excess_return": 0.011129502775806101
             }
           ]
+        },
+        {
+          "strategy": "low_breakout",
+          "label": "低位首次突破",
+          "periods": 48,
+          "active_periods": 25,
+          "selected": 70,
+          "measured": 70,
+          "net_measured": 70,
+          "mean_net_return": -0.027726285657482516,
+          "continued_rate": 0.22933333333333333,
+          "mean_excess_return": -0.033341152121449634,
+          "ci_low": -0.0641868031022771,
+          "ci_high": -0.0022375161827753775,
+          "paired_periods": 25,
+          "mean_pool_return": 0.005614866463967116,
+          "pool_hit_rate": 0.20124841749580877,
+          "phase_count": 20,
+          "positive_phases": 3,
+          "phase_median": -0.010026935939978613,
+          "phase_min": -0.04358455591569994,
+          "phase_max": 0.00671797396412077,
+          "phases": [
+            {
+              "offset": 0,
+              "periods": 48,
+              "paired_periods": 25,
+              "mean_excess_return": -0.033341152121449634
+            },
+            {
+              "offset": 1,
+              "periods": 48,
+              "paired_periods": 25,
+              "mean_excess_return": -0.008769044974146448
+            },
+            {
+              "offset": 2,
+              "periods": 48,
+              "paired_periods": 19,
+              "mean_excess_return": -0.020770493701812383
+            },
+            {
+              "offset": 3,
+              "periods": 48,
+              "paired_periods": 22,
+              "mean_excess_return": -0.004781457488434727
+            },
+            {
+              "offset": 4,
+              "periods": 48,
+              "paired_periods": 30,
+              "mean_excess_return": -0.012009612484178929
+            },
+            {
+              "offset": 5,
+              "periods": 48,
+              "paired_periods": 28,
+              "mean_excess_return": -0.000864399214862644
+            },
+            {
+              "offset": 6,
+              "periods": 48,
+              "paired_periods": 24,
+              "mean_excess_return": -0.006972074997350214
+            },
+            {
+              "offset": 7,
+              "periods": 48,
+              "paired_periods": 25,
+              "mean_excess_return": -0.0028451367036441
+            },
+            {
+              "offset": 8,
+              "periods": 48,
+              "paired_periods": 26,
+              "mean_excess_return": -0.012024988449904248
+            },
+            {
+              "offset": 9,
+              "periods": 48,
+              "paired_periods": 23,
+              "mean_excess_return": -0.015434716724292636
+            },
+            {
+              "offset": 10,
+              "periods": 47,
+              "paired_periods": 27,
+              "mean_excess_return": -0.011284826905810777
+            },
+            {
+              "offset": 11,
+              "periods": 47,
+              "paired_periods": 20,
+              "mean_excess_return": 0.00671797396412077
+            },
+            {
+              "offset": 12,
+              "periods": 47,
+              "paired_periods": 26,
+              "mean_excess_return": -0.007230966431632935
+            },
+            {
+              "offset": 13,
+              "periods": 47,
+              "paired_periods": 24,
+              "mean_excess_return": -0.03060474033995658
+            },
+            {
+              "offset": 14,
+              "periods": 47,
+              "paired_periods": 22,
+              "mean_excess_return": -0.04358455591569994
+            },
+            {
+              "offset": 15,
+              "periods": 47,
+              "paired_periods": 20,
+              "mean_excess_return": -0.030536669106758518
+            },
+            {
+              "offset": 16,
+              "periods": 47,
+              "paired_periods": 23,
+              "mean_excess_return": 0.0015684058430247823
+            },
+            {
+              "offset": 17,
+              "periods": 47,
+              "paired_periods": 17,
+              "mean_excess_return": -0.00455460388016165
+            },
+            {
+              "offset": 18,
+              "periods": 47,
+              "paired_periods": 21,
+              "mean_excess_return": 0.002501268246002639
+            },
+            {
+              "offset": 19,
+              "periods": 47,
+              "paired_periods": 21,
+              "mean_excess_return": -0.011289813915092636
+            }
+          ],
+          "paired_recovery": {
+            "mean_net_return": {
+              "periods": 25,
+              "delta": -0.014204476610799502,
+              "ci_low": -0.04033031896046847,
+              "ci_high": 0.01066160490877043
+            },
+            "continued_rate": {
+              "periods": 25,
+              "delta": 0.047761904761904755,
+              "ci_low": -0.0534798534798535,
+              "ci_high": 0.15892857142857142
+            }
+          }
         }
       ]
     },
@@ -599,6 +757,164 @@
               "mean_excess_return": -0.0046047445111145465
             }
           ]
+        },
+        {
+          "strategy": "low_breakout",
+          "label": "低位首次突破",
+          "periods": 21,
+          "active_periods": 6,
+          "selected": 11,
+          "measured": 11,
+          "net_measured": 11,
+          "mean_net_return": -0.0006958456125931526,
+          "continued_rate": 0.3888888888888889,
+          "mean_excess_return": -0.036386966382012755,
+          "ci_low": -0.06585355012871996,
+          "ci_high": -0.00655590279759358,
+          "paired_periods": 6,
+          "mean_pool_return": 0.035691120769419604,
+          "pool_hit_rate": 0.2922965231290256,
+          "phase_count": 20,
+          "positive_phases": 6,
+          "phase_median": -0.029725590837547076,
+          "phase_min": -0.06343973436202774,
+          "phase_max": 0.030446871728096715,
+          "phases": [
+            {
+              "offset": 0,
+              "periods": 21,
+              "paired_periods": 6,
+              "mean_excess_return": -0.036386966382012755
+            },
+            {
+              "offset": 1,
+              "periods": 21,
+              "paired_periods": 8,
+              "mean_excess_return": -0.0471439729754732
+            },
+            {
+              "offset": 2,
+              "periods": 21,
+              "paired_periods": 12,
+              "mean_excess_return": -0.028079148700841137
+            },
+            {
+              "offset": 3,
+              "periods": 21,
+              "paired_periods": 11,
+              "mean_excess_return": -0.05437198881716672
+            },
+            {
+              "offset": 4,
+              "periods": 21,
+              "paired_periods": 9,
+              "mean_excess_return": -0.06343973436202774
+            },
+            {
+              "offset": 5,
+              "periods": 21,
+              "paired_periods": 8,
+              "mean_excess_return": -0.0362015080217065
+            },
+            {
+              "offset": 6,
+              "periods": 21,
+              "paired_periods": 10,
+              "mean_excess_return": -0.03137203297425302
+            },
+            {
+              "offset": 7,
+              "periods": 21,
+              "paired_periods": 10,
+              "mean_excess_return": -0.03459063902482078
+            },
+            {
+              "offset": 8,
+              "periods": 21,
+              "paired_periods": 9,
+              "mean_excess_return": -0.01766441843693489
+            },
+            {
+              "offset": 9,
+              "periods": 21,
+              "paired_periods": 11,
+              "mean_excess_return": -0.04177374834238507
+            },
+            {
+              "offset": 10,
+              "periods": 20,
+              "paired_periods": 11,
+              "mean_excess_return": 0.008294088144444826
+            },
+            {
+              "offset": 11,
+              "periods": 20,
+              "paired_periods": 12,
+              "mean_excess_return": 0.02013539289489824
+            },
+            {
+              "offset": 12,
+              "periods": 20,
+              "paired_periods": 9,
+              "mean_excess_return": -0.02413717482879292
+            },
+            {
+              "offset": 13,
+              "periods": 20,
+              "paired_periods": 11,
+              "mean_excess_return": 0.0031571300254784203
+            },
+            {
+              "offset": 14,
+              "periods": 20,
+              "paired_periods": 10,
+              "mean_excess_return": -0.022097960783945297
+            },
+            {
+              "offset": 15,
+              "periods": 20,
+              "paired_periods": 11,
+              "mean_excess_return": -0.043332647161971986
+            },
+            {
+              "offset": 16,
+              "periods": 20,
+              "paired_periods": 9,
+              "mean_excess_return": -0.04776030330368738
+            },
+            {
+              "offset": 17,
+              "periods": 20,
+              "paired_periods": 11,
+              "mean_excess_return": 0.030446871728096715
+            },
+            {
+              "offset": 18,
+              "periods": 20,
+              "paired_periods": 11,
+              "mean_excess_return": 0.017765272590662164
+            },
+            {
+              "offset": 19,
+              "periods": 20,
+              "paired_periods": 7,
+              "mean_excess_return": 0.006465581896408854
+            }
+          ],
+          "paired_recovery": {
+            "mean_net_return": {
+              "periods": 6,
+              "delta": -0.0254397229213761,
+              "ci_low": -0.06218544074456056,
+              "ci_high": 0.005550213004151001
+            },
+            "continued_rate": {
+              "periods": 6,
+              "delta": 0.09074074074074075,
+              "ci_low": -0.13703703703703704,
+              "ci_high": 0.31851851851851853
+            }
+          }
         }
       ]
     }

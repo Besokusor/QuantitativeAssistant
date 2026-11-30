@@ -3,12 +3,13 @@
 import argparse
 from collections import Counter
 from dataclasses import asdict, fields
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from pathlib import Path
 import sys
 
 from .data import demo_bars, read_bars, write_bars, write_csv
 from .evaluation import evaluate
+from .market_time import shanghai_today as _today
 from .prices import PriceDataError, fetch_hs300, fetch_prices
 from .snapshots import store_screen
 from .signals import STRATEGIES, STRATEGY_LOOKBACK, STRATEGY_NAMES, Bar, Candidate, rank_candidates
@@ -65,6 +66,7 @@ def _parser() -> argparse.ArgumentParser:
     dashboard = commands.add_parser("dashboard", help="在本机打开候选股和样本外验证看板")
     dashboard.add_argument("--data-dir", type=Path, help="候选行情和研究结果目录；默认 data，无本地结果时展示附带快照")
     dashboard.add_argument("--port", type=int, default=8765, help="本机监听端口，默认 8765")
+    dashboard.add_argument("--open", action="store_true", help="启动后在默认浏览器打开看板")
     export = commands.add_parser("export-dashboard", help="导出可离线打开的单文件 HTML 看板")
     export.add_argument("--data-dir", type=Path, default=Path("data"))
     export.add_argument("--out", type=Path, required=True, help="输出 .html 路径")
@@ -101,10 +103,6 @@ def _online(args: argparse.Namespace, start: date, end: date) -> list[Bar]:
     if pool_date is not None:
         raise ValueError("--pool-date 仅适用于 --hs300")
     return fetch_prices(args.symbols, start, end)
-
-
-def _today() -> date:
-    return datetime.now(timezone(timedelta(hours=8))).date()
 
 
 def _bars(args: argparse.Namespace) -> tuple[list[Bar], str]:
@@ -146,6 +144,8 @@ def _screen(args: argparse.Namespace, bars: list[Bar], day: date) -> None:
                 extra += f"   收盘 / 252 日最高价 {item.high_52w_ratio:.1%}"
             elif strategy == "momentum_12_1":
                 extra += f"   跳过近月的区间收益 {item.momentum_12_1:+.1%}"
+            elif strategy == "low_breakout":
+                extra += f"   前20日突破参考价 {item.breakout_level:.2f}   突破幅度 {item.breakout_margin:+.1%}"
             position = "—" if item.range_position is None else f"{item.range_position:.1%}"
             print(f"{rank:>2}. {item.symbol}   评分 {item.score:.1f}   "
                   f"252 日位置 {position}   距高点 {item.drawdown:.1%}   "
@@ -243,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
             from .dashboard import serve
             if not 1 <= args.port <= 65535:
                 raise ValueError("端口必须在 1 至 65535 之间")
-            serve(args.data_dir, port=args.port)
+            serve(args.data_dir, port=args.port, open_browser=args.open)
             return 0
         if args.command == "validate":
             from .holdout_data import prepare_holdouts

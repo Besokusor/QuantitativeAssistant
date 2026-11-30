@@ -46,6 +46,7 @@ class CliTests(unittest.TestCase):
             with output.open(encoding="utf-8-sig", newline="") as handle:
                 rows = list(csv.DictReader(handle))
             self.assertEqual({r["strategy"] for r in rows},
-                             {"recovery", "trend", "defensive", "improved", "high52", "momentum_12_1"})
+                             {"recovery", "trend", "defensive", "improved", "high52", "momentum_12_1",
+                              "low_breakout"})
             self.assertEqual({r["lookback_anchor"] for r in rows}, {"274"})
             self.assertEqual(len({r["periods"] for r in rows}), 1)

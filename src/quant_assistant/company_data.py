@@ -1,6 +1,5 @@
 """Point-in-time industry and earnings evidence for the Shanghai/Shenzhen stock pool."""
 
-from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass, replace
@@ -18,6 +17,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import unicodedata
 
+from .market_time import shanghai_today
 from .prices import _A_SHARE, _SessionError, _login, _rows, _session
 
 
@@ -340,7 +340,7 @@ def _enable_wal(db):
     db.execute("PRAGMA busy_timeout=45000")
 
 
-def _recover_originals(db, data, targets):
+def _recover_originals(db, data, targets, checked):
     gaps = {}
     for day, code in targets:
         base = data.asof(day, code)
@@ -380,7 +380,7 @@ def _recover_originals(db, data, targets):
             available[code, kind] = key
 
     def catalog_key(code, kind):
-        return available.get((code, kind), f"list:{date.today()}:{since.year}:{code}:{kind}")
+        return available.get((code, kind), f"list:{checked}:{since.year}:{code}:{kind}")
 
     jobs = {}
     for (_, code), item in gaps.items():
@@ -409,20 +409,25 @@ def _recover_originals(db, data, targets):
 
 
 def load_company_data(symbols, signal_dates, cache_dir: Path, *, industries_required=True,
-                      filing_targets=None) -> CompanyData:
+                      filing_targets=None, financial_symbols=None) -> CompanyData:
     """Collect historical industry snapshots and both filings for each symbol/quarter.
 
     Successful empty report responses are cached. Transport or protocol errors raise
     and leave that batch retryable. Existing snapshots support an offline replay.
     Pass (signal_date, symbol) pairs in filing_targets to recover original filings.
+    financial_symbols can restrict filing requests while retaining all industry peers.
     """
     codes = sorted(set(symbols))
+    financial_codes = codes if financial_symbols is None else sorted(set(financial_symbols))
+    if not set(financial_codes) <= set(codes):
+        raise ValueError("财报目标必须来自当前股票池")
     days = sorted(set(signal_dates))
-    if not codes or not days or days[-1] > date.today() or any(not _A_SHARE.fullmatch(s) for s in codes):
+    checked = shanghai_today()
+    if not codes or not days or days[-1] > checked or any(not _A_SHARE.fullmatch(s) for s in codes):
         raise ValueError("请提供沪深 A 股代码及不晚于今天的信号日期")
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    industries, reports = {}, defaultdict(list)
+    industries, reports = {}, {s: [] for s in codes}
     with closing(sqlite3.connect(cache_dir / "company-v1.sqlite", timeout=15)) as db:
         _enable_wal(db)
         db.execute("CREATE TABLE IF NOT EXISTS industries(day TEXT PRIMARY KEY, rows TEXT NOT NULL)")
@@ -452,17 +457,17 @@ def load_company_data(symbols, signal_dates, cache_dir: Path, *, industries_requ
         for period in _periods(days):
             cached = dict(db.execute("SELECT symbol,rows FROM reports WHERE period=? AND checked>=?",
                                      (str(period), str(days[-1]))))
-            pending = [s for s in codes if s not in cached]
+            pending = [s for s in financial_codes if s not in cached]
             for offset in range(0, len(pending), 50):
                 batch = _reports(pending[offset:offset + 50], period)
                 encoded = {s: json.dumps(rows, ensure_ascii=False) for s, rows in batch.items()}
                 with db:
                     db.executemany("INSERT OR REPLACE INTO reports VALUES(?,?,?,?)",
-                                   ((str(period), s, date.today().isoformat(), rows) for s, rows in encoded.items()))
+                                   ((str(period), s, checked.isoformat(), rows) for s, rows in encoded.items()))
                 cached.update(encoded)
-            for s in codes:
+            for s in financial_codes:
                 reports[s].extend(_entry(raw) for raw in json.loads(cached[s]))
-        data = CompanyData(industries, dict(reports))
+        data = CompanyData(industries, reports)
         if filing_targets:
-            _recover_originals(db, data, set(filing_targets))
+            _recover_originals(db, data, set(filing_targets), checked)
     return data

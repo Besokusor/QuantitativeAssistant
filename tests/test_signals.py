@@ -137,6 +137,6 @@ class SignalTests(unittest.TestCase):
         self.assertLess(defensive.rebound, 0)
         self.assertGreater(defensive.momentum, 0)
         self.assertEqual(STRATEGY_LOOKBACK, {"recovery": 252, "trend": 274, "defensive": 253, "improved": 252,
-                                             "high52": 252, "momentum_12_1": 253})
+                                             "high52": 252, "momentum_12_1": 253, "low_breakout": 252})
         with self.assertRaisesRegex(ValueError, "bogus"):
             rank_candidates([], day, strategy="bogus")

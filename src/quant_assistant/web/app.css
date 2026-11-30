@@ -1027,3 +1027,266 @@ td:last-child,th:last-child {
   margin-top: 6px;
   font-size: 13px;
 }
+
+#candidates > .heading {
+  margin-bottom: 18px;
+  align-items: center;
+}
+
+#scope-description {
+  margin-top: 9px;
+  max-width: 770px;
+}
+
+.update-actions {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+}
+
+.primary {
+  background: #195743;
+  color: white;
+  border: 1px solid #154b3b;
+  border-radius: 8px;
+  min-width: 135px;
+  min-height: 43px;
+  padding: 8px 18px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.primary:not(:disabled):hover {
+  background: #124334;
+}
+
+.primary:disabled {
+  opacity: .72;
+}
+
+.update-universe,.market-line,.scopes button,.launch-help {
+  font-size: 13px;
+}
+
+.update-universe {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.market-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  padding: 13px 16px;
+  color: var(--muted);
+  background: #eef2ed;
+  border: 1px solid #dce4dc;
+  border-radius: 8px;
+}
+
+#market-state {
+  margin-left: auto;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+#market-state[data-status=running] {
+  color: #85591c;
+}
+
+#market-state[data-status=error] {
+  color: #943b2e;
+}
+
+#market-state[data-status=success] {
+  color: #225d40;
+}
+
+.launch-help {
+  margin-top: 12px;
+  padding: 13px 16px;
+  border: 1px solid #d5ded6;
+  background: white;
+  border-radius: 7px;
+  line-height: 1.7;
+}
+
+.launch-help a {
+  color: var(--green);
+}
+
+.method-link {
+  display: inline-block;
+  margin-top: 6px;
+  color: var(--green);
+  font-size: 12px;
+  text-underline-offset: 3px;
+}
+
+.scopes {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  background: #e8ede7;
+  padding: 4px;
+  margin: 20px 0 16px;
+  border-radius: 8px;
+}
+
+.scopes button {
+  color: #54675c;
+  background: transparent;
+  border: 1px solid transparent;
+  min-height: 33px;
+  padding: 4px 16px;
+  border-radius: 5px;
+}
+
+.scopes button[aria-pressed=true] {
+  color: #174e39;
+  background: #fff;
+  border-color: #d4dfd5;
+  font-weight: 650;
+  box-shadow: 0 1px 2px #23412b12;
+}
+
+.detail-column {
+  min-width: 0;
+}
+
+.detail-column .research-evidence {
+  margin: 12px 0 0;
+  align-items: start;
+}
+
+.detail-rank {
+  display: grid;
+  gap: 5px;
+  justify-items: end;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.price-position {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  margin-top: 18px;
+  column-gap: 8px;
+  row-gap: 3px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.price-position label,.price-position b {
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.price-position meter {
+  width: 100%;
+  height: 12px;
+  grid-column: 1 / -1;
+  accent-color: var(--green);
+}
+
+.price-position span:last-child,.price-position b {
+  text-align: right;
+}
+
+.factor-details {
+  padding-top: 14px;
+  margin-top: 16px;
+  border-top: 1px solid var(--faint);
+}
+
+.factor-details summary,.breakout-reference {
+  font-size: 13px;
+  color: var(--green);
+}
+
+.factor-details summary {
+  cursor: pointer;
+}
+
+.breakout-reference {
+  border-left: 2px solid #736396;
+  padding-left: 10px;
+  margin-top: 8px;
+  line-height: 1.6;
+}
+
+.chart-legend .breakout-key::before {
+  border-top: 2px dashed #65538b;
+}
+
+#chart-window {
+  min-height: 27px;
+  font-size: 11px;
+  padding: 2px 5px;
+}
+
+.pill.low_breakout {
+  color: #604781;
+  background: #eee7f7;
+}
+
+.range-cell,.from-high {display:block}
+.range-cell {font-weight:600}
+.from-high {color:var(--muted); font-size:10px; line-height:1.6}
+.filters {flex-wrap:wrap}
+.filters .search {min-width:145px}
+.filters select {max-width:100%}
+
+#breakout-access {margin: -5px 20px 12px}
+#show-breakout {
+  color: #624c7b; background: transparent; border: 0; min-height: 27px;
+  padding: 2px 0; font-size: 12px; text-align: left; text-decoration: underline; text-underline-offset: 3px;
+}
+
+@media(max-width:950px) and (min-width:811px) {
+  .desk {grid-template-columns: minmax(0,1.55fr) minmax(280px,1fr)}
+  .stock-table td,.stock-table th {padding-inline:6px}
+  .stock-table td:first-child,.stock-table th:first-child {padding-left:12px}
+}
+
+@media(max-width:650px) {
+  #candidates > .heading {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: start;
+  }
+  #candidates > .heading > div:first-child {display: contents}
+  #scope-title {grid-row:1; grid-column:1; align-self:center; font-size:27px}
+  #scope-description {grid-row:2; grid-column:1 / -1; margin:0; font-size:13px}
+  .update-actions {grid-row:1; grid-column:2; align-self:center}
+  .update-universe {font-size:10px}
+  .primary {min-width:96px; min-height:37px; padding:5px 12px; font-size:14px}
+  .market-line {gap:7px 12px; padding:9px 12px; font-size:12px}
+  #market-state {flex-basis:100%; margin-left:0}
+  .scopes {display:flex; margin:13px 0}
+  .scopes button {flex:1; padding-inline:6px}
+  .filters {display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:6px}
+  .filters .search {grid-column:1 / -1; min-width:0}
+  .filters select {width:100%; font-size:12px}
+  .stock-table,.stock-table tbody {display:block}
+  .stock-table thead {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+  .stock-table tbody tr {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);
+    gap:8px 10px; padding:12px 15px; border-top:1px solid var(--faint);
+  }
+  .stock-table tbody td,.stock-table tbody td:first-child,.stock-table tbody td:last-child {
+    border:0; padding:0; height:auto; text-align:left; align-self:start;
+  }
+  .stock-table .stock-id {grid-column:1}
+  .stock-table .stock-id button {white-space:normal; font-size:13px}
+  .stock-table .stock-strategies {grid-column:2 / -1; text-align:right}
+  .stock-table .stock-strategies[data-rank]:after {content:attr(data-rank); font-size:11px; margin-left:4px}
+  .stock-table .stock-rank {display:none}
+  .stock-table .strategy-choices {justify-content:end}
+  .stock-table tr td.num[data-label] {font-size:14px}
+  .stock-table td[data-label]::before {
+    content:attr(data-label); display:block; color:var(--muted); font-size:10px; line-height:1.7;
+  }
+  .stock-table .strategy-choice {min-height:24px; padding:2px 5px}
+}

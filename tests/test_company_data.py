@@ -1,12 +1,13 @@
 import tempfile
 import unittest
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import sqlite3
 from unittest.mock import patch
 
 from quant_assistant import company_data as cd
+from quant_assistant.market_time import SHANGHAI
 
 
 SYMBOL = "sh.600519"
@@ -25,6 +26,32 @@ def statement(title, current, prior):
 
 
 class CompanyDataTests(unittest.TestCase):
+    def test_pacific_previous_evening_uses_shanghai_date_for_signals_reports_and_catalogs(self):
+        pacific = datetime(2030, 12, 1, 23, 10, tzinfo=timezone(timedelta(hours=-8)))
+        day = date(2030, 12, 2)
+        period = date(2030, 9, 30)
+        raw = ["定期报告", str(period), "2030-10-29", "2030-12-15", 30, 50, 25]
+        self.assertEqual(pacific.astimezone(SHANGHAI).hour, 15)
+
+        def fetch(codes, quarter):
+            return {code: [raw] if quarter == period else [] for code in codes}
+
+        with tempfile.TemporaryDirectory() as temp, patch("quant_assistant.market_time.datetime") as clock, \
+             patch.object(cd, "_reports", side_effect=fetch) as reports, patch.object(cd, "_catalog", return_value=[]):
+            clock.now.side_effect = lambda tz: pacific.astimezone(tz)
+            args = ([SYMBOL], [day], Path(temp))
+            cd.load_company_data(*args, industries_required=False, filing_targets={(day, SYMBOL)})
+            clock.now.assert_called_once_with(SHANGHAI)
+            with closing(sqlite3.connect(Path(temp) / "company-v1.sqlite")) as db:
+                self.assertEqual(db.execute("SELECT DISTINCT checked FROM reports").fetchall(), [(str(day),)])
+                keys = [r[0] for r in db.execute("SELECT key FROM archives")]
+                self.assertEqual({k.split(":")[1] for k in keys}, {str(day)})
+            reports.reset_mock()
+            cd.load_company_data(*args, industries_required=False)
+            reports.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "不晚于今天"):
+                cd.load_company_data([SYMBOL], [day + timedelta(days=1)], Path(temp))
+
     def test_cache_writer_can_commit_during_a_reader_snapshot(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "data.sqlite"
@@ -82,3 +109,17 @@ class CompanyDataTests(unittest.TestCase):
                 self.assertIsNone(data.asof(DAY, SYMBOL).improving)
             with patch.object(cd, "_reports", side_effect=AssertionError("cache miss")):
                 cd.load_company_data([SYMBOL], [DAY], Path(temp), industries_required=False)
+
+    def test_financial_subset_keeps_industry_peers_and_does_not_cache_their_reports_as_empty(self):
+        peer = "sz.000001"
+        peers = {s: ("行业", str(DAY)) for s in (SYMBOL, peer)}
+        with tempfile.TemporaryDirectory() as temp, patch.object(cd, "_session"), \
+             patch.object(cd, "_industry_snapshot", return_value=peers), \
+             patch.object(cd, "_reports", side_effect=lambda codes, period: {s: [] for s in codes}) as fetch:
+            data = cd.load_company_data([SYMBOL, peer], [DAY], Path(temp), financial_symbols={SYMBOL})
+            self.assertEqual({tuple(c.args[0]) for c in fetch.call_args_list}, {(SYMBOL,)})
+            self.assertEqual(data.asof(DAY, peer).industry, "行业")
+            self.assertIsNone(data.asof(DAY, peer).improving)
+            fetch.reset_mock()
+            cd.load_company_data([SYMBOL, peer], [DAY], Path(temp))
+            self.assertEqual({tuple(c.args[0]) for c in fetch.call_args_list}, {(peer,)})
