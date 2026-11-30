@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
+from functools import cached_property
 from math import isfinite, sqrt
 from statistics import fmean, stdev
 
@@ -133,6 +134,62 @@ def _candidate(symbol: str, signal_date: date, window: list[float | None], strat
                      volatility, trend_6m, trend_12m, long_volatility)
 
 
+class ScreeningWindow:
+    """Index daily bars once and reuse aligned price histories across the selected strategies."""
+
+    def __init__(self, bars: Iterable[Bar], as_of: date, lookback: int = max(STRATEGY_LOOKBACK.values())):
+        by_date: dict[date, dict[str, Bar]] = {}
+        for bar in bars:
+            if bar.date > as_of:
+                continue
+            session = by_date.setdefault(bar.date, {})
+            if bar.symbol in session:
+                raise ValueError(f"Duplicate quote for {bar.symbol} on {bar.date}")
+            session[bar.symbol] = bar
+        self.days = sorted(by_date)[-lookback:]
+        self.sessions = [by_date[d] for d in self.days]
+
+    @cached_property
+    def closes(self):
+        histories = {code: [None] * len(self.days) for code in self.sessions[-1]}
+        for index, session in enumerate(self.sessions):
+            for code, bar in session.items():
+                if code in histories and isfinite(bar.volume) and bar.volume > 0 and isfinite(bar.close) and bar.close > 0:
+                    histories[code][index] = bar.close
+        return histories
+
+    @cached_property
+    def factors(self):
+        return FactorHistory(self.days, self.sessions)
+
+    def rank(self, strategy: str, limit: int = 10, low_gate: str = "original") -> list[Candidate]:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        if low_gate not in LOW_GATES:
+            raise ValueError(f"未知低位门槛 {low_gate!r}")
+        if strategy not in STRATEGIES:
+            raise ValueError(f"未识别的策略 {strategy!r}，可选策略为 {', '.join(STRATEGIES)}")
+        required = STRATEGY_LOOKBACK[strategy]
+        days = self.days[-required:]
+        if len(days) < required:
+            return []
+        if strategy in FACTOR_LOOKBACK:
+            return self.factors.candidates(len(self.days) - 1, strategy, limit, low_gate)
+        if (days[-1] - days[0]).days > round(410 * required / LOOKBACK) or any(
+            (right - left).days > 21 for left, right in zip(days, days[1:])
+        ):
+            return []
+        candidates = []
+        for symbol, history in self.closes.items():
+            if history[-1] is None:
+                continue
+            candidate = _candidate(symbol, days[-1], history[-required:], strategy, low_gate)
+            if candidate is not None:
+                candidates.append(candidate)
+        candidates.sort(key=lambda candidate: (-candidate.score, candidate.symbol))
+        return candidates[:limit]
+
+
 def rank_candidates(
     bars: Iterable[Bar], as_of: date, limit: int = 10, *, strategy: str = "recovery",
     low_gate: str = "original",
@@ -144,42 +201,5 @@ def rank_candidates(
     points, and all return and volatility fields are decimal fractions. For the
     four low-position screens, low_gate controls only their two price-location gates.
     """
-    if limit < 1:
-        raise ValueError("limit must be positive")
-    if low_gate not in LOW_GATES:
-        raise ValueError(f"未知低位门槛 {low_gate!r}")
-    if strategy not in STRATEGIES:
-        raise ValueError(f"未识别的策略 {strategy!r}，可选策略为 {', '.join(STRATEGIES)}")
-    by_date: dict[date, dict[str, Bar]] = {}
-    for bar in bars:
-        if bar.date > as_of:
-            continue
-        session = by_date.setdefault(bar.date, {})
-        if bar.symbol in session:
-            raise ValueError(f"Duplicate quote for {bar.symbol} on {bar.date}")
-        session[bar.symbol] = bar
-
-    required = STRATEGY_LOOKBACK[strategy]
-    dates = sorted(by_date)[-required:]
-    if len(dates) < required:
-        return []
-    if strategy in FACTOR_LOOKBACK:
-        return FactorHistory(dates, [by_date[d] for d in dates]).candidates(len(dates) - 1, strategy, limit, low_gate)
-    # Sparse weekly/monthly inputs must not be mistaken for a one-year daily series.
-    if (dates[-1] - dates[0]).days > round(410 * required / LOOKBACK) or any(
-        (right - left).days > 21 for left, right in zip(dates, dates[1:])
-    ):
-        return []
-    sessions = [{symbol: bar.close if isfinite(bar.volume) and bar.volume > 0 and
-                 isfinite(bar.close) and bar.close > 0 else None
-                 for symbol, bar in by_date[day].items()} for day in dates]
-    candidates = []
-    for symbol, latest in sessions[-1].items():
-        if latest is None:
-            continue
-        candidate = _candidate(symbol, dates[-1], [session.get(symbol) for session in sessions],
-                               strategy, low_gate)
-        if candidate is not None:
-            candidates.append(candidate)
-    candidates.sort(key=lambda candidate: (-candidate.score, candidate.symbol))
-    return candidates[:limit]
+    window = ScreeningWindow(bars, as_of, STRATEGY_LOOKBACK.get(strategy, LOOKBACK))
+    return window.rank(strategy, limit, low_gate)

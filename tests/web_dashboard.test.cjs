@@ -122,3 +122,24 @@ test("the offline update button only opens the launcher instructions", () => {
   assert.equal(app.getElementById("offline-update").hidden, false);
   assert.equal(app.requests.length, 0);
 });
+
+test("candidate evidence names its cohort and report details load only on demand", async () => {
+  const reports = {validation:{panels:[]}, relapses:{events:[]}, warnings:[]};
+  const app = client([reports]);
+  app.run(`data = {warnings: [], validation:{panels:[{label:"历史沪深 300",universe_size:120,
+    strategies:[{strategy:"recovery",mean_excess_return:.01}]}]}};
+    assert.match(strategyEvidence("recovery"), /历史沪深 300（120 只）/);
+    document.querySelectorAll = () => [];
+    let tab = "candidates"; currentTab = () => tab;
+    let renders = []; renderRelapses = renderDiagnosis = () => renders.push("diagnosis");
+    renderConfirmation = renderValidation = () => renders.push("validation");
+    showWarnings = () => {}; marketPool = "mainland_a";`);
+  await app.run('refreshReports()');
+  assert.equal(app.requests.length, 0);
+  await app.run('tab = "diagnosis"; refreshReports()');
+  assert.deepEqual(app.requests.map(([url]) => url), ["/api/reports?pool=mainland_a"]);
+  assert.equal(app.run('renders.join(",")'), "diagnosis,diagnosis");
+  await app.run('tab = "validation"; refreshReports()');
+  assert.equal(app.requests.length, 1);
+  assert.equal(app.run('renders.join(",")'), "diagnosis,diagnosis,validation,validation");
+});

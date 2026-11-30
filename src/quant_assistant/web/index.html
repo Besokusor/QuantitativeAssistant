@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>候选股票 · 量化助手</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%23205c49'/%3E%3Cpath%20d='M9%2022v-3m7%203V13m7%209V9'%20fill='none'%20stroke='%23d8efdd'%20stroke-width='4'%20stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
 </head>
@@ -14,10 +14,8 @@
   <header class="top">
     <div class="top-inner">
       <a class="brand" href="#candidates"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>量化助手</a>
-      <nav aria-label="研究页面">
+      <nav aria-label="主导航">
         <a href="#candidates" data-tab="candidates">候选股票</a>
-        <a href="#diagnosis" data-tab="diagnosis">策略诊断</a>
-        <a href="#validation" data-tab="validation">样本外验证</a>
       </nav>
       <span class="source"><i></i>本地研究数据</span>
     </div>
@@ -29,14 +27,16 @@
       <div class="heading">
         <div><h1 id="scope-title">低位回升观察</h1><p id="scope-description">观察仍在年内低位、收盘已出现回升的股票。</p></div>
         <div class="update-actions"><button id="update-market" type="button" class="primary"><span aria-hidden="true">↻</span> 一键更新</button>
-          <span class="update-universe">沪深 300 行情与筛选</span></div>
+          <span class="update-universe">更新收盘行情与筛选</span></div>
       </div>
       <div class="market-line">
+        <label class="dated" id="pool-control" hidden>筛选股票池<select id="market-pool"><option value="mainland_a">全 A 股（沪深北）</option><option value="hs300">沪深 300</option><option value="all_a">沪深 A 股</option></select></label>
         <label class="dated">查看信号日<select id="signal-date"></select></label>
         <span id="overview"></span>
+        <a id="download-universe" class="method-link" hidden>下载全 A 股名单</a>
         <span id="market-state" role="status" aria-live="polite"></span>
       </div>
-      <div id="offline-update" class="launch-help" hidden><strong>打开本机看板更新行情</strong>
+      <div id="offline-update" class="launch-help" hidden><strong>打开本机看板，筛选沪深北全 A 股或查看个股盘中报价</strong>
         <p>在项目文件夹中，Windows 双击「启动看板.cmd」，macOS 双击「启动看板.command」。浏览器打开后点击「一键更新」。</p>
         <p>Linux 在项目目录运行 <code>python3 run.py dashboard --open</code>。</p>
         <a href="http://127.0.0.1:8765/#candidates" target="_blank" rel="noopener">打开已启动的本机看板 ↗</a>
@@ -62,23 +62,39 @@
           <div id="no-stocks" class="empty" hidden></div>
           <div id="pagination" class="pagination" hidden><span id="page-text"></span><div><button id="prev" aria-label="上一页">上一页</button><button id="next" aria-label="下一页">下一页</button></div></div>
         </article>
-        <aside class="detail-column" aria-label="候选详情"><div id="detail" class="panel detail"></div>
-          <div id="research-evidence" class="research-evidence" aria-live="polite" hidden></div></aside>
+        <aside class="detail-column" aria-label="行情与候选详情">
+          <details id="live-panel" class="panel live-panel" hidden><summary>盘中行情 <span>沪深北个股</span></summary>
+            <form id="quote-form">
+              <label for="quote-symbol">股票代码</label>
+              <input id="quote-symbol" maxlength="9" placeholder="如 600519" autocomplete="off" required>
+              <button type="submit">查看报价</button>
+            </form>
+            <p id="quote-result" aria-live="polite"></p>
+            <p class="note">最新价为未复权价。展开时每 15 秒查询一次，收盘信号按日更新。</p>
+          </details>
+          <div id="detail" class="panel detail"></div></aside>
       </div>
+      <details class="archive report-directory"><summary>研究报告</summary>
+        <a href="#diagnosis">策略诊断</a><a href="#validation">样本外验证</a>
+      </details>
     </section>
+    <nav id="report-nav" aria-label="研究报告" hidden>
+      <a href="#candidates">← 返回候选股票</a>
+      <a href="#diagnosis" data-tab="diagnosis">策略诊断</a>
+      <a href="#validation" data-tab="validation">样本外验证</a>
+    </nav>
     <section id="diagnosis" hidden>
-      <div class="heading"><div><h1>策略诊断</h1><p>沿着信号后的价格路径，查看低位反弹在哪些股票上失去持续性。</p></div><button class="refresh" type="button">刷新报告</button></div>
+      <div class="heading"><div><h1>策略诊断</h1><p>连续回升策略选出的股票，早期盈利能保持多久？</p></div><button class="refresh" type="button">刷新报告</button></div>
       <div id="relapse-content"></div>
-      <details class="archive"><summary>历史研究 · 三套策略的收益分解</summary><div id="diagnosis-content"></div></details>
+      <details class="archive"><summary>原三套策略在哪一步跑输股票池？</summary><div id="diagnosis-content"></div></details>
     </section>
     <section id="validation" hidden>
-      <div class="heading"><div><h1>样本外验证</h1><p id="target"></p>
-        <a class="method-link" href="https://github.com/Besokusor/QuantitativeAssistant/blob/main/docs/opensource-design.md" target="_blank" rel="noopener noreferrer">策略与开源依据 ↗</a>
-      </div><button class="refresh" type="button">刷新报告</button></div>
-      <div id="gate-research"></div>
-      <div id="factor-research"></div>
+      <div class="heading"><div><h1>样本外验证</h1><p>用未参与调参的股票或时段，检验选股规则。</p></div><button class="refresh" type="button">刷新报告</button></div>
       <div id="confirmation-content"></div>
-      <details class="archive"><summary>历史研究 · 连续回升规则的两组样本</summary><div id="validation-content"></div></details>
+      <details class="archive"><summary>新旧回升规则在两组样本中表现如何？</summary><div id="validation-content"></div></details>
+      <details class="archive"><summary>放宽低位门槛后，收益有变化吗？</summary><div id="gate-research"></div></details>
+      <details class="archive"><summary>换个选股起始日，价格策略还能跑赢吗？</summary><div id="factor-research"></div></details>
+      <a class="method-link" href="https://github.com/Besokusor/QuantitativeAssistant/blob/main/docs/opensource-design.md" target="_blank" rel="noopener noreferrer">策略与开源依据 ↗</a>
     </section>
     <noscript><p class="empty">请启用 JavaScript 以查看候选及研究结果。</p></noscript>
   </main>

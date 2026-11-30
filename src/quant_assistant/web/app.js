@@ -26,6 +26,13 @@ let data, selected, page = 0, chartRequest, chartObserver;
 let offline;
 let updateTimer, updateInFlight = false, followingUpdate = false, updateFailures = 0;
 let checkBeforeSubmit = false, reloadPending = false;
+let marketPool = "hs300";
+let reportRequest, reportData;
+
+function poolUrl(path) {
+  if (marketPool === "hs300") return path;
+  return path + (path.includes("?") ? "&" : "?") + "pool=" + encodeURIComponent(marketPool);
+}
 
 async function readDashboard() {
   const embedded = $("offline-data");
@@ -33,9 +40,11 @@ async function readDashboard() {
     offline ??= JSON.parse(embedded.textContent);
     return offline.dashboard;
   }
-  const response = await fetch("/api/dashboard", {cache: "no-store"});
+  const response = await fetch(poolUrl("/api/dashboard?view=overview"), {cache: "no-store"});
   if (!response.ok) throw Error("dashboard");
-  return response.json();
+  const latest = await response.json();
+  if (marketPool !== "hs300" && latest.pool !== marketPool) throw Error("pool");
+  return latest;
 }
 
 async function readChart(r, signal) {
@@ -44,7 +53,7 @@ async function readChart(r, signal) {
     return offline.charts?.[id + "|" + r.strategy] || offline.charts?.[id] || {points: [], series: []};
   }
   const params = new URLSearchParams({symbol: r.symbol, date: r.date, strategy: r.strategy});
-  const response = await fetch("/api/chart?" + params, {signal});
+  const response = await fetch(poolUrl("/api/chart?" + params), {signal});
   if (!response.ok) throw Error("chart");
   return response.json();
 }
@@ -74,10 +83,6 @@ function showDashboard(latest, day) {
   $("signal-date").disabled = !data.dates.length;
   if (data.dates.includes(day)) $("signal-date").value = day;
   changeDate();
-  renderDiagnosis();
-  renderValidation();
-  renderRelapses();
-  renderConfirmation();
 }
 
 async function updateMarket(method) {
@@ -88,7 +93,7 @@ async function updateMarket(method) {
   let delay = 0;
   try {
     const options = method === "POST" ? {method, headers: {"Content-Type": "application/json"}, body: "{}"} : {method};
-    const response = await fetch("/api/update", {...options, cache:"no-store"});
+    const response = await fetch(poolUrl("/api/update"), {...options, cache:"no-store"});
     const result = await response.json();
     if (!["idle","running","success","error"].includes(result.status)) throw Error("invalid update status");
     if (!response.ok && result.status !== "running" && result.status !== "error") throw Error("update service");
@@ -97,7 +102,7 @@ async function updateMarket(method) {
     if (result.status === "running") {
       followingUpdate = true;
       setUpdateButton("更新中…", true);
-      setUpdateMessage("running", (result.message || result.stage || "正在更新沪深 300") + stamp);
+      setUpdateMessage("running", (result.message || result.stage || "正在更新收盘行情") + stamp);
       delay = 1800;
     } else if (result.status === "success") {
       const mustReload = followingUpdate || method === "POST" || reloadPending || (day && !data.dates.includes(day)) || data.snapshot_label;
@@ -116,13 +121,15 @@ async function updateMarket(method) {
       setUpdateButton("一键更新", false);
       setUpdateMessage("success", "更新完成" + stamp +
         (known(result.universe_size) ? " · " + result.universe_size + " 只股票" : "") +
+        (result.excluded_count > 0 ? " · " + result.excluded_count + " 只缺少可用复权行情" : "") +
         (known(count) ? " · " + count + " 条策略入选记录" : ""));
     } else {
       followingUpdate = false;
       reloadPending = false;
       setUpdateButton(result.status === "error" ? "重新更新" : "一键更新", false);
       setUpdateMessage(result.status, result.status === "error" ? (result.message || "更新失败，可重试") + stamp :
-        (data.dates[0] ? "本地最新信号日 " + data.dates[0] : "等待首次行情更新"));
+        (data.dates[0] ? "本地最新信号日 " + data.dates[0] :
+          marketPool !== "hs300" ? "点击一键更新，首次需下载数千只股票的历史日线" : "等待首次行情更新"));
     }
     updateFailures = 0;
     checkBeforeSubmit = false;
@@ -161,6 +168,80 @@ function connectUpdate() {
   updateMarket("GET");
 }
 
+function quoteSymbol(input) {
+  const value = input.trim().toLowerCase();
+  if (!/^\d{6}$/.test(value)) return value;
+  if (value.startsWith("6")) return "sh." + value;
+  if (/^(00|30)/.test(value)) return "sz." + value;
+  if (value.startsWith("920")) return "bj." + value;
+  return value;
+}
+
+function connectLiveQuote() {
+  const panel = $("live-panel"), field = $("quote-symbol");
+  if (offline || !data.pool) return;
+  panel.hidden = false;
+  let watched = "", request, timer;
+  function stop() {
+    clearTimeout(timer);
+    request?.abort();
+  }
+  async function refresh() {
+    stop();
+    if (!watched || !panel.open || document.hidden || $("candidates").hidden) return;
+    const current = new AbortController();
+    request = current;
+    try {
+      const response = await fetch("/api/quote?symbol=" + encodeURIComponent(watched),
+        {cache: "no-store", signal: current.signal});
+      if (!response.ok) throw Error(await response.text());
+      const q = await response.json();
+      if (current.signal.aborted) return;
+      const price = known(q.price) ? q.price.toFixed(2) + " 元" : "暂无成交";
+      const pct = known(q.change_pct) ? "　" + (q.change_pct > 0 ? "+" : "") + q.change_pct.toFixed(2) + "%" : "";
+      html("quote-result", "<strong>" + escapeHtml(q.name + " " + q.symbol) + "　" + price + "</strong>" +
+        '<span class="' + tone(q.change_pct) + '">' + pct + "</span><small>" +
+        escapeHtml(q.source + " · 行情时间 " + q.as_of.slice(0, 19).replace("T", " ") + "（北京时间）") + "</small>" +
+        (q.note ? "<small>" + escapeHtml(q.note) + "</small>" : ""));
+    } catch (err) {
+      if (current.signal.aborted) return;
+      $("quote-result").textContent = "未能取得报价。" + (err.message || "请稍后重试。");
+    } finally {
+      if (request === current) request = null;
+      if (!current.signal.aborted) timer = setTimeout(refresh, 15000);
+    }
+  }
+  function watch(input) {
+    stop();
+    watched = "";
+    const symbol = quoteSymbol(input);
+    if (!/^(sh\.6\d{5}|sz\.(00|30)\d{4}|bj\.920\d{3})$/.test(symbol)) {
+      $("quote-result").textContent = "请输入沪深北股票代码，如 600519、000001 或 920001。";
+      return;
+    }
+    field.value = watched = symbol;
+    $("quote-result").textContent = "正在查询 " + symbol + "…";
+    refresh();
+  }
+  $("quote-form").onsubmit = event => { event.preventDefault(); watch(field.value); };
+  panel.ontoggle = () => {
+    if (!panel.open) { stop(); return; }
+    const input = field.value || selected?.symbol;
+    if (input && quoteSymbol(input) === watched && request && !request.signal.aborted) return;
+    if (input) watch(input);
+  };
+  $("detail").addEventListener("click", event => {
+    if (!event.target.closest("[data-quote]") || !selected) return;
+    field.value = selected.symbol;
+    if (panel.open) watch(field.value);
+    else panel.open = true;
+    panel.scrollIntoView({block: "nearest"});
+  });
+  document.addEventListener("visibilitychange", refresh);
+  window.addEventListener("hashchange", refresh);
+  window.addEventListener("pagehide", stop);
+}
+
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (c) =>
   ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"})[c]);
 const known = (n) => typeof n === "number" && Number.isFinite(n);
@@ -183,11 +264,17 @@ function candidateRows(rows, filter) {
   return result.filter(r => core.has(r.symbol));
 }
 
+function currentTab(requested = location.hash.slice(1)) {
+  if (requested === "validation-content" || requested === "factor-research") return "validation";
+  return tabs.includes(requested) ? requested : "candidates";
+}
+
 function setTab() {
   const requested = location.hash.slice(1);
-  const tab = tabs.includes(requested) ? requested : "candidates";
+  const tab = currentTab(requested);
   for (const id of tabs) $(id).hidden = id !== tab;
-  for (const link of document.querySelectorAll("nav a")) {
+  $("report-nav").hidden = tab === "candidates";
+  for (const link of document.querySelectorAll("nav [data-tab]")) {
     if (link.dataset.tab === tab) {
       link.setAttribute("aria-current", "page");
       document.title = link.textContent + " · 量化助手";
@@ -195,26 +282,41 @@ function setTab() {
       link.removeAttribute("aria-current");
     }
   }
+  if (tab === "validation" && requested !== tab) {
+    const archive = $(requested).closest("details");
+    archive.open = true;
+    archive.scrollIntoView({block:"start"});
+  } else if (tab !== "candidates") {
+    $("report-nav").scrollIntoView({block:"start"});
+  } else if (requested === "candidates") {
+    window.scrollTo(0, 0);
+  }
 }
 
-async function refreshReports() {
-  const current = location.hash.slice(1);
+async function refreshReports(force = false) {
+  const current = currentTab();
   if (current !== "diagnosis" && current !== "validation") return;
   const buttons = document.querySelectorAll(".refresh");
   for (const button of buttons) button.disabled = true;
   try {
-    const latest = await readDashboard();
-    data.diagnosis = latest.diagnosis;
-    data.validation = latest.validation;
-    data.relapses = latest.relapses;
-    data.confirmation = latest.confirmation;
-    data.factor_validation = latest.factor_validation;
-    data.gate_study = latest.gate_study;
-    showWarnings(latest);
-    renderDiagnosis();
-    renderValidation();
-    renderRelapses();
-    renderConfirmation();
+    if (offline) reportData = offline.dashboard;
+    else if (force || !reportData) {
+      reportRequest ??= fetch(poolUrl("/api/reports"), {cache:"no-store"}).then(response => {
+        if (!response.ok) throw Error("reports");
+        return response.json();
+      }).finally(() => { reportRequest = null; });
+      reportData = await reportRequest;
+    }
+    if (currentTab() !== current) return;
+    const warnings = [...new Set([...(data.warnings || []), ...(reportData.warnings || [])])];
+    for (const name of ["diagnosis","validation","relapses","confirmation","factor_validation","gate_study"]) {
+      data[name] = reportData[name];
+    }
+    showWarnings({...data, warnings});
+    if (current === "diagnosis") { renderDiagnosis(); renderRelapses(); }
+    else { renderValidation(); renderConfirmation(); }
+    const evidence = $("strategy-validation");
+    if (evidence) evidence.outerHTML = strategyEvidence(selected?.strategy || $("strategy").value);
   } catch {
     html("alerts", '<p class="notice">刷新报告失败，请检查本地服务后重试。</p>');
   } finally {
@@ -226,9 +328,17 @@ function changeDate() {
   const rows = filteredDate().filter(r => inScope(r.strategy));
   const day = $("signal-date").value;
   const runs = data.runs?.[day] || {};
+  const coverage = data.coverage?.[day];
+  const roster = $("download-universe");
+  roster.hidden = !coverage || Boolean(offline);
+  if (!roster.hidden) {
+    roster.href = poolUrl("/api/universe.csv?date=" + encodeURIComponent(day));
+    roster.download = "全A股名单-" + day + ".csv";
+  }
   const available = [...new Set([...Object.keys(runs).filter(inScope), ...rows.map(r => r.strategy)])];
   available.sort((a, b) => strategyOrder.indexOf(a) - strategyOrder.indexOf(b));
-  const missing = strategyOrder.filter(s => inScope(s) && !available.includes(s));
+  const missing = strategyOrder.filter(s => inScope(s) && !available.includes(s) &&
+    !(marketPool === "mainland_a" && s === "confirmed"));
   const previous = $("strategy").value;
   html("strategy", '<option value="">范围内全部策略</option>' + available.map(s =>
     '<option value="' + escapeHtml(s) + '">' + escapeHtml(label(s)) +
@@ -239,10 +349,13 @@ function changeDate() {
   const uniqueStocks = new Set(candidateRows(rows, "").map(r => r.symbol)).size;
   const sizes = [...new Set(Object.values(runs).map(s => s.universe_size).filter(known))];
   $("scope-title").textContent = views[scope].title;
-  $("scope-description").textContent = views[scope].description;
+  $("scope-description").textContent = views[scope].description +
+    (marketPool === "mainland_a" ? " 沪深北合并运行七套价格策略，行业与基本面双确认仅在沪深股票池提供。" : "");
   $("list-title").textContent = views[scope].list;
   $("overview").textContent = !data.dates.length ? "尚无筛选快照" :
-    (sizes.length === 1 ? "股票池 " + sizes[0] + " 只 · " : "") +
+    (coverage ? "全池 " + (coverage.sh + coverage.sz + coverage.bj) + " 只（沪 " + coverage.sh +
+      "、深 " + coverage.sz + "、北 " + coverage.bj + "），当日成交 " + coverage.traded + " 只 · " :
+      sizes.length === 1 ? "股票池 " + sizes[0] + " 只 · " : "") +
     (available.length ? "当前范围 " + available.length + " 套策略 · " : "") + (scope === "low" ? "主名单 " : "") + uniqueStocks + " 只";
   page = 0;
   renderList();
@@ -346,41 +459,56 @@ function renderList() {
   renderDetail();
 }
 
-function renderEvidence(strategy) {
-  const box = $("research-evidence");
-  box.hidden = !strategy;
-  if (!strategy) return;
-  let summary = "暂无该策略的样本外检验记录。";
+function strategyEvidence(strategy) {
+  if (!strategy) return "";
+  let summary = "暂无这套策略的样本外验证结果";
+  let target = "validation";
+  let cohort = "";
   if (strategy === "confirmed" && data.confirmation) {
     const report = data.confirmation;
-    const group = report.strategies?.find(s => s.strategy === strategy);
+    cohort = report.protocol?.split("。")[0] || "";
     const pair = report.comparisons?.find(s => s.reference === "pool");
-    if (group && pair) summary = (report.verdict || "已有留出检验") + "。" + pair.periods +
-      " 个与股票池配对的信号期，" + group.measured + " 笔可测。20 日平均净超额 " +
-      points(group.mean_excess_return) + " 个百分点。";
+    if (report.verdict) {
+      const sample = known(report.periods) && known(pair?.periods) ? report.periods + " 期中有 " + pair.periods + " 期可比较，" : "";
+      summary = sample + report.verdict;
+    }
   } else {
-    const panels = [...(data.factor_validation?.panels || []), ...(data.validation?.panels || [])];
-    const found = panels.map(p => [p, p.strategies?.find(s => s.strategy === strategy)]).filter(([, s]) => s);
-    if (found.length) {
-      summary = found.map(([p, s]) => (p.label || p.id) + " · " + (s.active_periods ?? s.measured_periods ?? s.periods) +
-        (known(s.periods) ? "/" + s.periods : "") + " 个有信号期、" + s.measured +
-        " 笔可测，20 日平均净超额 " + points(s.mean_excess_return) + " 个百分点").join("。") + "。";
-      if (strategy === "improved" && data.validation?.verdict) summary += data.validation.verdict + "。";
-      if (found.every(([, s]) => known(s.phase_count) && known(s.ci_low) && known(s.ci_high) && s.ci_low <= 0 && s.ci_high >= 0)) {
-        summary += "各样本原起点净超额的 95% 区间均含零。";
+    const groups = report => (report?.panels || []).flatMap(p => (p.strategies || []).filter(r => r.strategy === strategy));
+    const factors = groups(data.factor_validation);
+    const useFactors = factors.length && !(strategy === "improved" && data.validation?.verdict);
+    const study = useFactors ? data.factor_validation : data.validation;
+    const samples = groups(study);
+    cohort = (study?.panels || []).filter(p => p.label && p.strategies?.some(r => r.strategy === strategy))
+      .map(p => p.label + (known(p.universe_size) ? "（" + p.universe_size + " 只）" : "")).join("、");
+    if (samples.length) target = factors.length ? "factor-research" : "validation-content";
+    const measured = samples.filter(r => known(r.mean_excess_return));
+    if (strategy === "improved" && data.validation?.verdict) {
+      summary = data.validation.verdict;
+      target = "validation-content";
+    } else if (measured.length) {
+      const wins = measured.filter(r => r.mean_excess_return > 0).length;
+      const comparison = measured.every(r => r.mean_excess_return < 0) ? "均低于同期股票池" :
+        wins === measured.length ? "均高于同期股票池" : "有 " + wins + " 组高于同期股票池";
+      summary = (factors.length ? "按原选股起始日计算，" : "") + measured.length + " 组历史样本的 20 日平均净收益" + comparison;
+      if (factors.length && measured.every(r => known(r.ci_low) && known(r.ci_high) && r.ci_low <= 0 && r.ci_high >= 0)) {
+        summary += "，优势尚不确定";
       }
     }
   }
-  box.innerHTML = '<div><strong>' + escapeHtml(label(strategy)) + ' · 历史检验</strong><p>' +
-    escapeHtml(summary) + '</p></div><a href="#validation">查看验证</a>';
+  return '<div id="strategy-validation" class="strategy-validation"><h4>样本外验证</h4><p>' +
+    escapeHtml(summary.replace(/[。！？]+$/, "")) + '。</p>' +
+    (cohort ? '<p class="note">验证样本　' + escapeHtml(cohort) + '。</p>' : '') +
+    '<a href="#' + target + '">查看完整报告</a></div>';
 }
 
 function renderDetail() {
-  renderEvidence(selected?.strategy || $("strategy").value);
   if (chartRequest) chartRequest.abort();
   if (chartObserver) chartObserver.disconnect();
   if (!selected) {
-    html("detail", '<p class="empty">选择一只候选股票可查看价格走势与入选指标。</p>');
+    const strategy = $("strategy").value;
+    html("detail", strategy ? '<h2>' + escapeHtml(label(strategy)) + '</h2><p class="reason">' +
+      escapeHtml(strategies[strategy]?.reason || "") + '</p>' + strategyEvidence(strategy) :
+      '<p class="empty">选择一只候选股票可查看价格走势与入选指标。</p>');
     return;
   }
   const r = selected;
@@ -400,13 +528,14 @@ function renderDetail() {
     '<a href="https://doi.org/10.1080/23322039.2026.2700045" target="_blank" rel="noopener noreferrer">A 股最大日收益</a></p>' : '';
   html("detail", '<div class="detail-top"><div><p class="eyebrow">候选详情</p><h2>' + name +
     '</h2><span class="ticker">' + escapeHtml(r.symbol.toUpperCase()) + ' · ' + escapeHtml(r.date) + '</span></div><div class="detail-rank">' +
-    badge(r.strategy) + '<span>组内第 ' + r.rank + ' 名</span></div>' +
+    badge(r.strategy) + '<span>组内第 ' + r.rank + ' 名</span>' +
+    (!offline && data.pool && /^(sh|sz|bj)\./.test(r.symbol) ? '<button type="button" data-quote>看盘中行情</button>' : '') + '</div>' +
     '</div><dl class="metrics"><div><dt>信号前 20 日涨幅</dt><dd class="' + tone(r.momentum) + '">' + percent(r.momentum, 1, true) +
     '</dd></div><div><dt>近 20 日年化波动</dt><dd>' + percent(r.volatility) +
     '</dd></div><div><dt>距最高收盘</dt><dd>' + percent(r.drawdown) + '</dd></div></dl>' +
     range +
     '<div class="subsection"><h3>入选理由</h3><p class="reason">' + escapeHtml(strategies[r.strategy]?.reason || "来源文件提供该策略的排名与因子。") +
-    '</p>' + breakout + '</div><div class="subsection"><div class="chart-head"><h3>复权收盘走势</h3>' +
+    '</p>' + breakout + strategyEvidence(r.strategy) + '</div><div class="subsection"><div class="chart-head"><h3>复权收盘走势</h3>' +
     '<select id="chart-window" aria-label="图表交易日窗口"><option value="252">近 252 日</option><option value="60">近 60 日</option></select></div>' +
     '<div id="chart" class="chart-holder"><p class="muted">正在读取价格…</p></div></div>' +
     '<details class="factor-details"><summary>查看全部评分因子</summary><dl class="factor-list">' + factors.map(([name,v]) => '<div><dt>' + escapeHtml(name) +
@@ -534,11 +663,6 @@ function reportEmpty(id, file) {
   html(id, '<div class="panel empty">尚未生成 ' + escapeHtml(file) + '，暂无可展示的研究结果。</div>');
 }
 
-function metricStrip(entries) {
-  return '<dl class="metrics validation-metrics">' + entries.map(([title, value]) =>
-    '<div><dt>' + escapeHtml(title) + '</dt><dd>' + escapeHtml(value ?? "—") + '</dd></div>').join("") + '</dl>';
-}
-
 function attributionPanel(total) {
   const a = total.attribution;
   if (!Array.isArray(a?.cells)) return "";
@@ -597,17 +721,27 @@ function renderRelapses() {
   const medians = Object.entries(total.groups || {}).map(([status, g]) =>
     [status === "relapse" ? "反弹后回落" : "持续上涨", percent(g.lookback20, 2), percent(g.volatility20, 2),
       percent(g.net5, 2, true), percent(g.net10, 2, true), percent(g.net20, 2, true)]);
-  html("relapse-content", '<article class="panel report-panel"><h2>反弹后又跌了多少</h2><p>' +
-    escapeHtml(report.definition) + '</p>' + metricStrip([["第 5 日盈利", total.day5_winners],
-      ["到第 20 日回落", total.relapses], ["早期盈利后回落率", percent(total.relapse_rate)]]) +
+  const hasCounts = known(total.day5_winners) && known(total.relapses);
+  const headline = known(total.relapse_rate)
+    ? '第 5 天盈利的记录中，' + percent(total.relapse_rate) + ' 到第 20 天已持平或亏损'
+    : '第 5 天盈利后，有多少回吐了涨幅？';
+  const counts = hasCounts ? '第 5 个交易日有 ' + total.day5_winners + ' 笔盈利，到第 20 个交易日有 ' +
+    total.relapses + ' 笔回落到盈亏平衡点或以下。' : '';
+  html("relapse-content", '<article class="panel report-panel verdict"><h2>' + headline + '</h2><p>' +
+    counts + '收益从入选后次日开盘算起，已扣除买卖费用。</p></article>' +
+    '<details class="archive"><summary>哪些样本回落得多？第 10 天已有迹象吗？</summary>' +
+    '<article class="panel report-panel"><h2>各样本的回落率</h2><p>' + escapeHtml(report.definition) + '</p>' +
     reportTable(["已研究样本", "可测事件", "第 5 日盈利", "反弹后回落", "回落率", "持续上涨"], rows) +
     '<p class="note">回落事件共涉及 ' + escapeHtml(total.relapse_stocks) + ' 只股票，同一股票不同信号日分别计数。回落率以第 5 日盈利且第 20 日可测的事件为分母。</p></article>' +
     '<article class="panel report-panel"><h2>两类股票的收益路径</h2><p>' + escapeHtml(total.relapses) + ' 笔回落事件中，' +
     escapeHtml(total.failed_by_day10) + ' 笔在第 10 日已经净亏或持平，' + escapeHtml(total.relapses_in_down_pool) +
     ' 笔发生在同期股票池 20 日净收益不大于零的信号期。下表列出各组中位数。</p>' +
     reportTable(["价格路径", "信号前 20 日收益", "20 日年化波动", "第 5 日净收益", "第 10 日净收益", "第 20 日净收益"], medians) +
-    '</article>' + attributionPanel(total) +
-    '<article class="panel report-panel"><h2>逐笔核对价格路径</h2><p>各日净收益均从次日开盘算起。回落日为第 5 日之后首次净收益降至零或以下的交易日。</p>' +
+    '</article></details>' +
+    (Array.isArray(total.attribution?.cells) ? '<details class="archive"><summary>行业强弱和盈利改善与回落有什么关系？</summary>' +
+      attributionPanel(total) + '</details>' : '') +
+    '<details class="archive"><summary>查一只股票，看入选后 20 天的走势</summary>' +
+    '<article class="panel report-panel"><p>回落日指第 5 天之后，净收益首次降至零或以下的交易日。</p>' +
     '<div class="case-filters"><label>样本<select id="case-panel"><option value="">全部已研究样本</option>' +
     report.panels.map(p => '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(p.label) + '</option>').join("") +
     '</select></label><label>价格路径<select id="case-status"><option value="relapse">反弹后回落</option>' +
@@ -615,7 +749,7 @@ function renderRelapses() {
     '<label>股票<input id="case-search" type="search" placeholder="名称或代码" autocomplete="off"></label></div>' +
     '<div id="case-table"></div><div class="pagination case-pagination"><span id="case-count" aria-live="polite"></span>' +
     '<div><button type="button" id="case-prev">上一页</button><button type="button" id="case-next">下一页</button></div></div>' +
-    '<div id="case-evidence" class="case-evidence" aria-live="polite"></div></article>');
+    '<div id="case-evidence" class="case-evidence" aria-live="polite"></div></article></details>');
   const events = Array.isArray(report.events) ? report.events : [];
   let casePage = 0;
   function draw() {
@@ -658,13 +792,19 @@ function renderRelapses() {
 
 function renderConfirmation() {
   const report = data.confirmation;
-  $("target").textContent = "持续上涨要求第 5、10、20 日的净收益均为正，且第 20 日高于第 5 日。";
   if (!Array.isArray(report?.strategies) || !Array.isArray(report?.comparisons)) {
     return reportEmpty("confirmation-content", "confirmation-validation.json");
   }
   const pool = report.comparisons.find(c => c.reference === "pool");
-  const pp = value => known(value) ? points(value) + " pp" : "—";
-  const verdict = report.verdict ? '<p class="conclusion">' + escapeHtml(report.verdict) + '</p>' : "";
+  const pp = value => known(value) ? points(value) + " 个百分点" : "—";
+  let headline = report.verdict || '行业和基本面双确认的验证结果';
+  if (report.success_criterion_met === false) headline = '加上行业和基本面条件后，仍未证实命中率能稳定提高';
+  if (report.success_criterion_met === true) headline = '行业和基本面双确认在本次样本中达到预设标准';
+  const comparison = known(pool?.periods) && known(pool.confirmed_rate) && known(pool.reference_rate)
+    ? (known(report.periods) ? '共观察 ' + report.periods + ' 期，其中 ' + pool.periods + ' 期可比较。' :
+      '共比较 ' + pool.periods + ' 期。') + '双确认选股的持续上涨命中率为 <strong>' +
+      percent(pool.confirmed_rate, 2) + '</strong>，同期股票池为 <strong>' + percent(pool.reference_rate, 2) + '</strong>。'
+    : '暂无可与同期股票池比较的命中率。';
   const period = [report.period_start, report.period_end].filter(Boolean).join(" 至 ");
   const pairRows = report.comparisons.map(c => [c.label || c.reference, c.periods,
     percent(c.confirmed_rate, 2), percent(c.reference_rate, 2), points(c.delta),
@@ -678,8 +818,7 @@ function renderConfirmation() {
     [["行业", coverage.industry], ["财报", coverage.financial], ["两项齐备", coverage.both]].map(([name, n]) =>
       name + ' ' + escapeHtml(n ?? "—") + ' / ' + escapeHtml(coverage.total)).join('　·　') + '</p>' : '';
   const description = [period, known(report.universe_size) ? report.universe_size + " 只股票" : "",
-    known(report.periods) ? report.periods + " 个信号期" : "",
-    known(pool?.periods) ? "与股票池配对 " + pool.periods + " 期" : ""].filter(Boolean).join("　·　");
+    known(report.periods) ? report.periods + " 个信号期" : ""].filter(Boolean).join("　·　");
   const strict = report.strict_overlap_check, strictPair = strict?.comparisons?.find(c => c.reference === "pool");
   const omitted = Array.isArray(strict?.excluded) ? strict.excluded.length : strict?.excluded;
   const strictCheck = strictPair ? '<aside class="sensitivity"><h3>剔除曾出现在日常筛选行情中的股票</h3><p>' +
@@ -690,23 +829,26 @@ function renderConfirmation() {
     (known(strictPair.ci_low) && known(strictPair.ci_high) ? '，约 95% 区间为 ' + points(strictPair.ci_low) +
       ' 至 ' + points(strictPair.ci_high) + ' pp' : '') + '。</p></aside>' : '';
   html("confirmation-content", '<article class="panel report-panel verdict"><h2>' +
-    escapeHtml(report.title || "行业与基本面确认 · 独立验证") + '</h2><p class="sample-meta">' + escapeHtml(description) + '</p>' +
-    (pool ? metricStrip([["确认规则命中率", percent(pool.confirmed_rate, 2)], ["同日股票池命中率", percent(pool.reference_rate, 2)],
-      ["相对股票池", pp(pool.delta)]]) : "") + verdict + '</article>' +
-    '<article class="panel report-panel"><h2>同日命中率对比</h2><p>每行只比较确认规则与对应参照都有可测股票的信号日，各日等权。差值以百分点（pp）计。预设通过标准要求相对全池和原规则各有至少 8 个配对期，且两组差值的 95% 区间下界都大于零。</p>' +
+    escapeHtml(headline) + '</h2><p>' + comparison + '</p>' +
+    '<p class="sample-meta">每期先算命中率，再取各期平均。命中指扣费后第 5、10、20 个交易日都盈利，且第 20 天赚得比第 5 天多。</p></article>' +
+    '<details class="archive"><summary>双确认与其他规则差多少？</summary>' +
+    '<article class="panel report-panel"><h2>同日命中率对比</h2><p class="sample-meta">' + escapeHtml(description) + '</p>' +
+    '<p>每行只比较两种规则都有可测结果的日期。通过验证需同时领先全池和原规则，每组至少比较 8 期，且差值的 95% 区间下界都高于零。表中 pp 表示百分点。</p>' +
     (pairRows.length ? reportTable(["参照", "配对期数", "确认规则", "参照命中率", "差值 (pp)", "约 95% 区间 (pp)"], pairRows) :
       '<p class="empty">本次样本没有可配对的日期。</p>') + strictCheck + '</article>' +
-    '<article class="panel report-panel"><h2>行业与基本面分别带来了什么变化</h2><p>同行来自当期研究股票池，须连续 21 个交易日有有效行情。行业确认要求同行过去 20 日涨幅中位数高于同期股票池，两边都剔除候选自身。少于 3 只同行记为不可测。基本面确认要求信号日前已披露的数据同时满足归母净利润为正、收入同比增长、归母净利润同比增长。</p>' +
+    '<article class="panel report-panel"><h2>分别加上行业或基本面条件</h2>' +
+    '<p><strong>行业条件</strong>　过去 20 天，同行涨幅中位数高于同期股票池。两组都剔除候选本身。同行须有连续 21 个交易日的行情，至少 3 只才可比较。</p>' +
+    '<p><strong>基本面条件</strong>　按信号日前已披露的财报，归母净利润为正，且营收和归母净利润均同比增长。</p>' +
     reportTable(["规则 / 股票池", "活跃期数", "入选", "可测", "持续上涨率", "回落率", "回落 / 早期盈利", "平均超额 (pp)"], strategyRows) +
     '<p class="note">各行命中率按自身可测信号日等权。回落率按第 5 日盈利且可测第 20 日净收益的事件计数。</p>' +
     coverageNote + '</article>' +
-    (observations.length ? '<article class="panel report-panel"><h2>逐期核对双确认入选</h2>' +
-      '<div class="case-filters"><label>信号日<select id="holdout-date">' + observations.map((o, i) =>
-        '<option value="' + i + '">' + escapeHtml(o.date) + '　·　' + escapeHtml(o.selections.confirmed.length) +
-        ' 只入选</option>').join("") + '</select></label></div><div id="holdout-picks"></div></article>' : '') +
     (report.protocol || report.note ? '<article class="panel report-panel"><h2>样本与验证口径</h2>' +
       [report.protocol, report.note].filter(t => typeof t === "string" && t).map(t => '<p>' + escapeHtml(t) + '</p>').join("") +
-      '</article>' : ''));
+      '</article>' : '') + '</details>' +
+    (observations.length ? '<details class="archive"><summary>查看每期双确认选中了哪些股票</summary><article class="panel report-panel">' +
+      '<div class="case-filters"><label>信号日<select id="holdout-date">' + observations.map((o, i) =>
+        '<option value="' + i + '">' + escapeHtml(o.date) + '　·　' + escapeHtml(o.selections.confirmed.length) +
+        ' 只入选</option>').join("") + '</select></label></div><div id="holdout-picks"></div></article></details>' : ''));
   if (!observations.length) return;
   function showPeriod() {
     const o = observations[Number($("holdout-date").value)];
@@ -861,7 +1003,25 @@ function renderValidation() {
 
 async function init() {
   try {
-    showDashboard(await readDashboard());
+    if (!$("offline-data")) {
+      marketPool = new URLSearchParams(location.search).get("pool") || document.body.dataset.defaultPool || "hs300";
+      $("market-pool").value = marketPool;
+      $("market-pool").onchange = () => {
+        const url = new URL(location.href);
+        url.searchParams.set("pool", $("market-pool").value);
+        location.assign(url);
+      };
+    }
+    const latest = await readDashboard();
+    if (offline && latest.pool) marketPool = latest.pool;
+    showDashboard(latest);
+    $("pool-control").hidden = Boolean(offline) || !data.pool;
+    $("market-pool").disabled = Boolean(data.fixed_pool);
+    if (offline && data.pool) {
+      $("pool-control").hidden = false;
+      $("market-pool").value = data.pool;
+      $("market-pool").disabled = true;
+    }
     $("signal-date").addEventListener("change", changeDate);
     for (const button of document.querySelectorAll("[data-scope]")) button.addEventListener("click", () => {
       scope = button.dataset.scope;
@@ -876,10 +1036,12 @@ async function init() {
       setTab();
       refreshReports();
     });
-    for (const button of document.querySelectorAll(".refresh")) button.addEventListener("click", refreshReports);
+    for (const button of document.querySelectorAll(".refresh")) button.addEventListener("click", () => refreshReports(true));
     $("loading").hidden = true;
     setTab();
+    refreshReports();
     connectUpdate();
+    connectLiveQuote();
   } catch {
     $("loading").textContent = "无法读取研究数据，请检查本地服务后刷新页面。";
   }

@@ -1,5 +1,7 @@
 import errno
 import os
+import sqlite3
+from contextlib import closing, nullcontext
 import tempfile
 import unittest
 from datetime import date, datetime, timedelta
@@ -7,10 +9,11 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from quant_assistant.data import read_bars, write_bars
-from quant_assistant.prices import PriceDataError
+from quant_assistant.prices import MissingPriceHistory, PriceDataError, UnadjustedHistory
 from quant_assistant.signals import Bar, STRATEGIES
-from quant_assistant.snapshots import managed_exports, read_chart, read_screens, store_screen
-from quant_assistant.update_market import (SHANGHAI, _calendar, _check_quotes, _members,
+from quant_assistant.snapshots import (DATABASE, managed_exports, published_roster, read_chart, read_screens,
+                                      snapshot_pool, store_screen)
+from quant_assistant.update_market import (SHANGHAI, _all_a_members, _calendar, _check_quotes, _market_inputs, _members,
                                            _screen, _stock_history, _update_lock, run_market_update)
 
 
@@ -56,6 +59,57 @@ class MarketUpdateTests(unittest.TestCase):
         for bars in (self.prices[:-1], self.prices[:3]+self.prices[4:], self.prices+self.prices[-1:]):
             with self.assertRaises(PriceDataError):
                 _check_quotes(bars, self.code, set(self.days), self.day)
+
+    def test_all_a_uses_dated_ordinary_stock_boards_and_keeps_suspensions(self):
+        codes = {"sh.600000", "sh.605001", "sh.688001", "sz.003001", "sz.301001", "sz.302132",
+                 "sz.001200", "sz.004999", "sz.309799"}
+        others = {"sh.900901", "sh.689009", "sh.510300", "sz.200002", "sz.399001", "bj.920819",
+                  "sz.001199", "sz.309800"}
+        rows = [{"code": code, "code_name": code, "tradeStatus": "0"} for code in sorted(codes | others)]
+        bars = [{"date": str(self.day), "code": code, "tradestatus": "0"} for code in sorted(codes)]
+        bs = Mock()
+        def source(result, fields, label):
+            return rows if "code_name" in fields else bars
+
+        with patch("quant_assistant.update_market._rows", side_effect=source):
+            listed, stamp = _all_a_members(bs, self.day)
+            self.assertEqual((set(listed), stamp), (codes, self.day))
+            bs.query_all_stock.assert_called_once_with(day=str(self.day))
+            bs.query_daily_history_k_AStock.assert_called_once_with(date=str(self.day))
+            bars[0]["tradestatus"] = "1"
+            with self.assertRaisesRegex(PriceDataError, "交易状态不一致"):
+                _all_a_members(bs, self.day)
+            bars[0]["tradestatus"] = "0"
+            bars[0]["code"] = "sh.600004"  # Equal counts can hide a missing and an extra security.
+            with self.assertRaisesRegex(PriceDataError, "2 只代码"):
+                _all_a_members(bs, self.day)
+            rows.append(next(row for row in rows if row["code"] in codes))
+            with self.assertRaisesRegex(PriceDataError, "重复"):
+                _all_a_members(bs, self.day)
+            rows[:] = [r for r in rows if r["code"] == "sz.302132"]
+            with self.assertRaisesRegex(PriceDataError, "不完整"):
+                _all_a_members(bs, self.day)
+
+    def test_only_verified_current_raw_only_history_can_be_excluded_from_broad_pool(self):
+        second = "sz.301001"
+        members = {self.code: "测试股票", second: "仅未复权股票"}
+        base = "quant_assistant.update_market."
+        with patch(base + "_session", return_value=nullcontext(Mock())), \
+             patch(base + "_calendar", return_value=self.days), \
+             patch(base + "_all_a_members", return_value=(members, self.day)), \
+             patch(base + "_members", return_value=(members, self.day)), \
+             patch(base + "_stock_history") as history:
+            raw = UnadjustedHistory(second, self.days[0], self.day, self.day)
+            history.side_effect = [(self.prices, False), raw]
+            _, listed, _, bars, downloaded = _market_inputs(self.folder, None, Mock(), "all_a")
+            self.assertEqual((listed, bars, downloaded), (members, self.prices, 1))
+            report = self.folder / ".market-cache" / f"excluded-{self.day}.csv"
+            self.assertIn(second, report.read_text(encoding="utf-8-sig"))
+            for pool, error in (("hs300", raw), ("all_a", MissingPriceHistory("空响应")),
+                                ("all_a", UnadjustedHistory(second, self.days[0], self.day, self.days[-2]))):
+                history.side_effect = [(self.prices, False), error]
+                with self.subTest(pool=pool, error=error), self.assertRaises(PriceDataError):
+                    _market_inputs(self.folder, None, Mock(), pool)
 
     def test_price_cache_extends_with_overlap_and_redownloads_restatements(self):
         dest = self.folder / "quotes" / f"{self.code}.csv"
@@ -111,6 +165,44 @@ class MarketUpdateTests(unittest.TestCase):
     def test_all_registered_strategies_and_empty_confirmation_are_recorded(self):
         _, counts = _screen(self.folder, self.day, {self.code: "测试股票"}, self.prices, Mock())
         self.assertEqual(counts, dict.fromkeys((*STRATEGIES, "confirmed"), 0))
+
+    def test_failed_same_day_refresh_preserves_roster_and_rejects_wrong_pool(self):
+        quantity = 100
+        def inputs(directory, now, progress, pool, staging):
+            (staging / "universe.csv").write_text(
+                f"symbol,exchange,traded_on_signal_day,volume_shares\n{self.code},sh,1,{quantity}\n",
+                encoding="utf-8-sig")
+            return self.day, {self.code: "示例"}, self.day, self.prices, 0
+
+        def publish():
+            run_market_update(self.folder, Mock(), pool="mainland_a")
+
+        with patch("quant_assistant.update_market._market_inputs", side_effect=inputs) as fetch:
+            publish()
+            day = str(self.day)
+            old = published_roster(self.folder, day)
+            self.assertIn(b",100", old)
+            self.assertEqual(snapshot_pool(self.folder), "mainland_a")
+            with self.assertRaisesRegex(ValueError, "此目录属于"):
+                run_market_update(self.folder, Mock(), pool="hs300")
+            self.assertEqual(fetch.call_count, 1)
+            quantity = 200
+            with patch("quant_assistant.update_market._screen", side_effect=PriceDataError("筛选失败")):
+                with self.assertRaises(PriceDataError):
+                    publish()
+            self.assertEqual(published_roster(self.folder, day), old)
+            with closing(sqlite3.connect(self.folder / DATABASE)) as db, db:
+                db.execute("CREATE TRIGGER fail BEFORE INSERT ON screens BEGIN SELECT RAISE(ABORT,'test'); END")
+            with self.assertRaises(sqlite3.IntegrityError):
+                publish()
+            self.assertEqual(published_roster(self.folder, day), old)
+            with closing(sqlite3.connect(self.folder / DATABASE)) as db, db:
+                db.execute("DROP TRIGGER fail")
+            publish()
+            self.assertIn(b",200", published_roster(self.folder, day))
+            totals = {}
+            self.assertEqual(len(list(read_screens(self.folder, coverage=totals))), 7)
+            self.assertEqual(totals[day], dict(sh=1, sz=0, bj=0, traded=1))
 
     def test_existing_cli_snapshot_and_export_registry_survive_live_publication(self):
         old_day = self.prices[-2].date

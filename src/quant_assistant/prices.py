@@ -29,6 +29,14 @@ class MissingPriceHistory(PriceDataError):
     """Provider has no usable adjusted rows for this symbol and interval."""
 
 
+class UnadjustedHistory(MissingPriceHistory):
+    """Every returned bar is explicitly unadjusted, including latest when current."""
+
+    def __init__(self, symbol, start, end, latest):
+        super().__init__(f"{symbol} 在 {start} 至 {end} 仅返回未复权日线")
+        self.latest = latest
+
+
 class _QuoteSocket:
     """Convert EOF to the network error expected by BaoStock 0.9.4's read loop."""
 
@@ -142,7 +150,7 @@ def _read_symbol(bs, symbol: str, start: date, end: date) -> list[Bar]:
         by_date[bar.date] = bar
     if not by_date:
         if unadjusted:
-            raise MissingPriceHistory(f"{symbol} 在 {start} 至 {end} 仅返回未复权日线")
+            raise UnadjustedHistory(symbol, start, end, unadjusted[-1])
         raise MissingPriceHistory(f"{symbol} 在 {start} 至 {end} 没有日线，请检查代码和日期")
     if unadjusted:
         print(f"{symbol} 已剔除 {unadjusted[0]} 至 {unadjusted[-1]} 的 {len(unadjusted)} 行未复权日线",

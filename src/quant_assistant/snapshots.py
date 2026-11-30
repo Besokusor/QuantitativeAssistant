@@ -15,6 +15,43 @@ from .signals import LOOKBACK
 
 DATABASE = "screen-history.sqlite3"
 CHART_HISTORY = LOOKBACK + 19
+POOL_NAMES = {"hs300": "沪深 300", "all_a": "沪深 A 股", "mainland_a": "全 A 股（沪深北）"}
+
+
+def snapshot_pool(directory):
+    """Identify managed datasets, including snapshots published before pool IDs existed."""
+    path = directory / DATABASE
+    if path.is_file():
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "market_pool" in tables:
+                row = db.execute("SELECT pool FROM market_pool WHERE id=1").fetchone()
+                if not row or row[0] not in POOL_NAMES:
+                    raise ValueError("快照股票池标识缺失或无效")
+                return row[0]
+            if "market_updates" in tables and "screens" in tables:
+                row = db.execute("SELECT universe, EXISTS(SELECT 1 FROM screens WHERE "
+                                 "screens.day=market_updates.day AND strategy='confirmed') "
+                                 "FROM market_updates ORDER BY day DESC LIMIT 1").fetchone()
+                if row:
+                    if not row[1]:
+                        return "mainland_a"
+                    return "hs300" if row[0] == 300 else "all_a"
+    if directory.parent.name == "pools" and directory.name in POOL_NAMES:
+        return directory.name
+    return None
+
+
+def published_roster(directory, day):
+    """Return the exact audit file committed with a dated screen."""
+    path = directory / DATABASE
+    if path.is_file():
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='market_rosters'").fetchone():
+                row = db.execute("SELECT csv FROM market_rosters WHERE day=?", (day,)).fetchone()
+                if row:
+                    return row[0]
+    return None
 
 
 def chart_window(calendar, quotes):
@@ -84,10 +121,15 @@ def store_screen(path, columns, rows, *, day, strategies, bars):
                              [(str(day), strategy, r["symbol"], charts[r["symbol"]]) for r in picks])
 
 
-def read_screens(directory):
+def read_screens(directory, *, coverage=None):
     path = directory / DATABASE
     if path.is_file():
         with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            conn.execute("BEGIN")
+            if coverage is not None and conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='market_rosters'").fetchone():
+                coverage.update((d, json.loads(counts)) for d, counts in conn.execute(
+                    "SELECT day,coverage FROM market_rosters"))
             for day, strategy, version, universe, records in conn.execute(
                     "SELECT day,strategy,version,universe,records FROM screens"):
                 yield day, strategy, version, universe, json.loads(records)

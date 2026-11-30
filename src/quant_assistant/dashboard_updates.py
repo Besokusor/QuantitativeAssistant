@@ -12,6 +12,8 @@ from threading import Event, Lock, Thread
 from time import monotonic
 import uuid
 
+from .snapshots import POOL_NAMES
+
 
 def _prepare_interpreter(directory, progress):
     try:
@@ -39,7 +41,7 @@ def _prepare_interpreter(directory, progress):
     return str(executable)
 
 
-def run_worker(directory, progress):
+def run_worker(directory, progress, *, pool="hs300"):
     try:
         python = _prepare_interpreter(directory, progress)
     except (OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
@@ -47,14 +49,14 @@ def run_worker(directory, progress):
     env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent.parent), "PYTHONIOENCODING": "utf-8"}
     result = None
     error = None
-    cmd = [python, "-u", "-m", "quant_assistant.dashboard_updates", str(directory)]
+    cmd = [python, "-u", "-m", "quant_assistant.dashboard_updates", str(directory), pool]
     with subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, encoding="utf-8", errors="replace") as proc:
         done, timed_out = Event(), Event()
         started = last_progress = monotonic()
         def watchdog():
             while not done.wait(5):
                 now = monotonic()
-                if now - last_progress > 900 or now - started > 3600:
+                if now - last_progress > 900 or (pool == "hs300" and now - started > 3600):
                     timed_out.set()
                     proc.kill()
                     return
@@ -86,11 +88,12 @@ def run_worker(directory, progress):
 
 
 class MarketUpdates:
-    def __init__(self, directory, runner=run_worker):
+    def __init__(self, directory, runner=None, *, pool="hs300"):
         self.directory = directory
+        self.pool = pool
         self.runner = runner
         self.lock = Lock()
-        self.state = {"application": "quant-assistant", "status": "idle", "message": "", "stage": ""}
+        self.state = {"application": "quant-assistant", "pool": pool, "status": "idle", "message": "", "stage": ""}
 
     def snapshot(self):
         with self.lock:
@@ -99,8 +102,9 @@ class MarketUpdates:
     def start(self):
         with self.lock:
             if self.state["status"] != "running":
-                self.state = {"application": "quant-assistant", "status": "running", "job_id": uuid.uuid4().hex,
-                              "stage": "prepare", "message": "准备更新沪深 300 行情"}
+                self.state = {"application": "quant-assistant", "pool": self.pool, "status": "running",
+                              "job_id": uuid.uuid4().hex, "stage": "prepare",
+                              "message": f"准备更新{POOL_NAMES[self.pool]}行情"}
                 Thread(target=self._run, daemon=True, name="market-refresh").start()
             return self.state.copy()
 
@@ -109,11 +113,12 @@ class MarketUpdates:
             with self.lock:
                 self.state.update(stage="working", message=str(message))
         try:
-            result = self.runner(self.directory, report)
+            result = (self.runner(self.directory, report) if self.runner is not None
+                      else run_worker(self.directory, report, pool=self.pool))
             trade_date = result["date"]
             with self.lock:
-                self.state.update(status="success", stage="complete", message=f"{trade_date} 全部策略已完成",
-                                  trade_date=trade_date, counts=result["counts"], universe_size=result["universe_size"])
+                self.state.update(result, status="success", stage="complete", message=f"{trade_date} 全部策略已完成",
+                                  trade_date=trade_date)
         except Exception as exc:
             with self.lock:
                 self.state.update(status="error", stage="failed", message=str(exc) or "更新失败，请重试。")
@@ -128,7 +133,8 @@ def _worker_main():
         print(json.dumps(data, ensure_ascii=True, allow_nan=False), file=pipe, flush=True)
     try:
         with redirect_stdout(sys.stderr):
-            result = run_market_update(Path(sys.argv[1]), lambda message: emit(progress=message))
+            result = run_market_update(Path(sys.argv[1]), lambda message: emit(progress=message),
+                                       pool=sys.argv[2] if len(sys.argv) > 2 else "hs300")
         emit(result=result)
     except Exception as exc:
         emit(error=str(exc))

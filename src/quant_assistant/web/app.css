@@ -236,29 +236,42 @@ select {
   align-items: start;
 }
 
-.research-evidence {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 13px 16px;
-  border: 1px solid #d5dfd7;
-  border-left: 3px solid #4b7461;
-  border-radius: 7px;
-  background: #fff;
-  margin-bottom: 16px;
+.strategy-validation {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-left: 2px solid #8ba695;
+  background: #f5f8f5;
   font-size: 13px;
   line-height: 1.6;
 }
 
-.research-evidence p {
+.strategy-validation p {
   color: var(--muted);
-  margin-top: 3px;
+  margin: 3px 0;
 }
 
-.research-evidence a {
+.strategy-validation a, .report-directory a {
   color: var(--green);
-  white-space: nowrap;
+  text-underline-offset: 3px;
+}
+
+.report-directory {
+  margin-top: 20px;
+}
+
+.report-directory a {
+  display: inline-block;
+  margin: 0 22px 12px 0;
+}
+
+#report-nav {
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+  gap: 18px;
+}
+
+#report-nav a {
+  padding-block: 8px;
 }
 
 .panel {
@@ -892,10 +905,8 @@ td:last-child,th:last-child {
   font-size: 13px;
 }
 
-.verdict .conclusion {
-  border-top: 1px solid var(--faint);
-  padding-top: 14px;
-  margin-top: 18px;
+.verdict p + .sample-meta {
+  margin-top: 8px;
 }
 .refresh {
   min-height: 36px;
@@ -936,7 +947,6 @@ td:last-child,th:last-child {
 }
 
 .archive {
-  margin: 22px 0;
   border-top: 1px solid #d7dfd8;
 }
 
@@ -944,7 +954,7 @@ td:last-child,th:last-child {
   cursor: pointer;
   color: var(--green);
   font-weight: 600;
-  padding: 18px 0;
+  padding: 15px 0;
 }
 
 .case-filters {
@@ -1073,6 +1083,15 @@ td:last-child,th:last-child {
   font-size: 11px;
 }
 
+.live-panel {margin-bottom: 12px; padding: 14px 18px}
+.live-panel summary {cursor: pointer; font-weight: 650}
+.live-panel summary span {margin-left: 8px; color: var(--muted); font-size: 12px; font-weight: 400}
+.live-panel form {display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 14px 0}
+.live-panel label, .live-panel p {font-size: 13px}
+.live-panel input {min-height: 37px; width: 115px; padding: 4px 8px; border: 1px solid #d2dcd3; border-radius: 7px}
+#quote-result {line-height: 1.7}
+#quote-result small {display: block; color: var(--muted)}
+
 .market-line {
   display: flex;
   align-items: center;
@@ -1153,11 +1172,6 @@ td:last-child,th:last-child {
 
 .detail-column {
   min-width: 0;
-}
-
-.detail-column .research-evidence {
-  margin: 12px 0 0;
-  align-items: start;
 }
 
 .detail-rank {

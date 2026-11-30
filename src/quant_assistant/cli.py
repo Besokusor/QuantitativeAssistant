@@ -12,7 +12,7 @@ from .evaluation import evaluate
 from .market_time import shanghai_today as _today
 from .prices import PriceDataError, fetch_hs300, fetch_prices
 from .snapshots import store_screen
-from .signals import STRATEGIES, STRATEGY_LOOKBACK, STRATEGY_NAMES, Bar, Candidate, rank_candidates
+from .signals import STRATEGIES, STRATEGY_LOOKBACK, STRATEGY_NAMES, Bar, Candidate, ScreeningWindow
 
 
 def _day(value: str) -> date:
@@ -120,13 +120,14 @@ def _percent(value: float | None) -> str:
 
 
 def _screen(args: argparse.Namespace, bars: list[Bar], day: date) -> None:
-    sessions = len({bar.date for bar in bars})
+    window = ScreeningWindow(bars, day)
+    sessions = len(window.days)
     records = []
     selections: Counter[str] = Counter()
     strategies = STRATEGIES if args.strategy == "all" else (args.strategy,)
     for strategy in strategies:
         print(f"\n{STRATEGY_NAMES[strategy]} ({strategy})")
-        candidates = rank_candidates(bars, day, args.top, strategy=strategy)
+        candidates = window.rank(strategy, args.top)
         required = STRATEGY_LOOKBACK[strategy]
         if sessions < required:
             print(f"历史不足：需要 {required} 个交易日，目前有 {sessions} 个。")

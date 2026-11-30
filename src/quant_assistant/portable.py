@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .snapshots import DATABASE
+from .snapshots import DATABASE, snapshot_pool
 
 
 PACKAGE = Path(__file__).resolve().parent
@@ -41,7 +41,10 @@ def export_dashboard(directory: Path, output: Path) -> None:
 
     if not has_local_dashboard(directory):
         raise ValueError(f"找不到可导出的候选或研究报告：{directory}")
-    dashboard = dashboard_data(directory, include_reference_reports=True)
+    pool = snapshot_pool(directory)
+    dashboard = dashboard_data(directory, include_reference_reports=True, pool=pool)
+    if pool:
+        dashboard["pool"] = pool
     dashboard["snapshot_label"] = "历史快照 · 离线查看"
     charts = {}
     for candidate in dashboard["candidates"]:
