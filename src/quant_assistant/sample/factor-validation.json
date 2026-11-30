@@ -1,0 +1,606 @@
+{
+  "schema_version": 1,
+  "title": "全池价格因子历史复验",
+  "horizon": 20,
+  "top": 10,
+  "cost_bps": 10.0,
+  "note": "两组沿用已研究的冻结股票池。原起点每20日选前十，次日开盘至第20日收盘，单边10基点。收益及超额按同日等权，区间采用连续三期区组重采样。20个起点共享行情，用于观察起点敏感性。这些历史结果仍需用新日期进行前瞻验证。",
+  "panels": [
+    {
+      "id": "earlier",
+      "label": "历史时段 · 沪深 300",
+      "universe_size": 120,
+      "missing_symbols": [],
+      "period_start": "2020-01-02",
+      "period_end": "2023-12-18",
+      "strategies": [
+        {
+          "strategy": "high52",
+          "label": "52周高点强度",
+          "periods": 48,
+          "active_periods": 48,
+          "selected": 480,
+          "measured": 478,
+          "net_measured": 479,
+          "mean_net_return": 0.0009298803407424479,
+          "continued_rate": 0.1798611111111111,
+          "mean_excess_return": -0.0011700452815176187,
+          "ci_low": -0.016105710068956867,
+          "ci_high": 0.01448278068181765,
+          "paired_periods": 48,
+          "mean_pool_return": 0.0020999256222600663,
+          "pool_hit_rate": 0.1978455322740005,
+          "phase_count": 20,
+          "positive_phases": 19,
+          "phase_median": 0.008398657421047673,
+          "phase_min": -0.0011700452815176187,
+          "phase_max": 0.02257096736560467,
+          "phases": [
+            {
+              "offset": 0,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": -0.0011700452815176187
+            },
+            {
+              "offset": 1,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.005995258986997047
+            },
+            {
+              "offset": 2,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.002745898573545578
+            },
+            {
+              "offset": 3,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.0034567546440871515
+            },
+            {
+              "offset": 4,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.005225493673797237
+            },
+            {
+              "offset": 5,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.009737194500521377
+            },
+            {
+              "offset": 6,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.007809786972241856
+            },
+            {
+              "offset": 7,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.0073652788096033065
+            },
+            {
+              "offset": 8,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.005946341345517259
+            },
+            {
+              "offset": 9,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.008568906275550901
+            },
+            {
+              "offset": 10,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.0046174076821144825
+            },
+            {
+              "offset": 11,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.010874592701048454
+            },
+            {
+              "offset": 12,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.014108404965551657
+            },
+            {
+              "offset": 13,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.02257096736560467
+            },
+            {
+              "offset": 14,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.013265675719133604
+            },
+            {
+              "offset": 15,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.008228408566544443
+            },
+            {
+              "offset": 16,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.012673480059062912
+            },
+            {
+              "offset": 17,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.009720704666248834
+            },
+            {
+              "offset": 18,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.012158783087649512
+            },
+            {
+              "offset": 19,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.00905905288582114
+            }
+          ]
+        },
+        {
+          "strategy": "momentum_12_1",
+          "label": "跳月截面动量",
+          "periods": 48,
+          "active_periods": 48,
+          "selected": 480,
+          "measured": 477,
+          "net_measured": 477,
+          "mean_net_return": 0.015411437386529189,
+          "continued_rate": 0.22893518518518519,
+          "mean_excess_return": 0.013311511764269124,
+          "ci_low": -0.0024937790202380294,
+          "ci_high": 0.028160453832602846,
+          "paired_periods": 48,
+          "mean_pool_return": 0.0020999256222600663,
+          "pool_hit_rate": 0.1978455322740005,
+          "phase_count": 20,
+          "positive_phases": 20,
+          "phase_median": 0.012312788868422103,
+          "phase_min": 0.005928511582433818,
+          "phase_max": 0.016635586214409893,
+          "phases": [
+            {
+              "offset": 0,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.013311511764269124
+            },
+            {
+              "offset": 1,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.011946138649555777
+            },
+            {
+              "offset": 2,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.0069449177244324395
+            },
+            {
+              "offset": 3,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.009718054149041288
+            },
+            {
+              "offset": 4,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.011230829241074177
+            },
+            {
+              "offset": 5,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.010487962477049015
+            },
+            {
+              "offset": 6,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.006953555047927527
+            },
+            {
+              "offset": 7,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.005928511582433818
+            },
+            {
+              "offset": 8,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.01345782225790218
+            },
+            {
+              "offset": 9,
+              "periods": 48,
+              "paired_periods": 48,
+              "mean_excess_return": 0.012679439087288427
+            },
+            {
+              "offset": 10,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.013151868119541145
+            },
+            {
+              "offset": 11,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.01163252962521927
+            },
+            {
+              "offset": 12,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.012841140736968385
+            },
+            {
+              "offset": 13,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.012820978212784905
+            },
+            {
+              "offset": 14,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.016635586214409893
+            },
+            {
+              "offset": 15,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.013523363122080391
+            },
+            {
+              "offset": 16,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.014630432867703576
+            },
+            {
+              "offset": 17,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.014242126099524027
+            },
+            {
+              "offset": 18,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.011109864689238974
+            },
+            {
+              "offset": 19,
+              "periods": 47,
+              "paired_periods": 47,
+              "mean_excess_return": 0.011129502775806101
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "other_stocks",
+      "label": "同期股票 · 中证 500",
+      "universe_size": 120,
+      "missing_symbols": [],
+      "period_start": "2025-02-24",
+      "period_end": "2026-11-16",
+      "strategies": [
+        {
+          "strategy": "high52",
+          "label": "52周高点强度",
+          "periods": 21,
+          "active_periods": 21,
+          "selected": 210,
+          "measured": 207,
+          "net_measured": 209,
+          "mean_net_return": 0.015857165935817364,
+          "continued_rate": 0.23068783068783066,
+          "mean_excess_return": 0.007989948140442685,
+          "ci_low": -0.01691023826496462,
+          "ci_high": 0.03243909052267149,
+          "paired_periods": 21,
+          "mean_pool_return": 0.007867217795374677,
+          "pool_hit_rate": 0.21348609578255615,
+          "phase_count": 20,
+          "positive_phases": 16,
+          "phase_median": 0.011528440987479087,
+          "phase_min": -0.008583682334391104,
+          "phase_max": 0.03024182080656626,
+          "phases": [
+            {
+              "offset": 0,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": 0.007989948140442685
+            },
+            {
+              "offset": 1,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": 0.0003975303231029186
+            },
+            {
+              "offset": 2,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": 0.015911801130226312
+            },
+            {
+              "offset": 3,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": -0.00011221028630903071
+            },
+            {
+              "offset": 4,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": -0.008583682334391104
+            },
+            {
+              "offset": 5,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": 0.01163894458948688
+            },
+            {
+              "offset": 6,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": 0.004131896752041162
+            },
+            {
+              "offset": 7,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": -0.0040465669088515415
+            },
+            {
+              "offset": 8,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": 0.0230217019155063
+            },
+            {
+              "offset": 9,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": 0.01334814836265336
+            },
+            {
+              "offset": 10,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": -0.0066392184850014805
+            },
+            {
+              "offset": 11,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": 0.008218089422060332
+            },
+            {
+              "offset": 12,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": 0.01681187856437103
+            },
+            {
+              "offset": 13,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": 0.03024182080656626
+            },
+            {
+              "offset": 14,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": 0.011417937385471295
+            },
+            {
+              "offset": 15,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": 0.01654587325355982
+            },
+            {
+              "offset": 16,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": 0.015362051425982867
+            },
+            {
+              "offset": 17,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": 0.009005119558164666
+            },
+            {
+              "offset": 18,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": 0.028927810638587726
+            },
+            {
+              "offset": 19,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": 0.01801502608369117
+            }
+          ]
+        },
+        {
+          "strategy": "momentum_12_1",
+          "label": "跳月截面动量",
+          "periods": 21,
+          "active_periods": 21,
+          "selected": 210,
+          "measured": 208,
+          "net_measured": 210,
+          "mean_net_return": -0.0007870538243229649,
+          "continued_rate": 0.20105820105820107,
+          "mean_excess_return": -0.008654271619697642,
+          "ci_low": -0.05213598547427092,
+          "ci_high": 0.03414550524830591,
+          "paired_periods": 21,
+          "mean_pool_return": 0.007867217795374677,
+          "pool_hit_rate": 0.21348609578255615,
+          "phase_count": 20,
+          "positive_phases": 0,
+          "phase_median": -0.005869434606595966,
+          "phase_min": -0.012462028154519465,
+          "phase_max": -0.0006722480744101236,
+          "phases": [
+            {
+              "offset": 0,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": -0.008654271619697642
+            },
+            {
+              "offset": 1,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": -0.0045771299083401515
+            },
+            {
+              "offset": 2,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": -0.010694683354796192
+            },
+            {
+              "offset": 3,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": -0.008437111298217649
+            },
+            {
+              "offset": 4,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": -0.003986289847048004
+            },
+            {
+              "offset": 5,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": -0.002602492401390426
+            },
+            {
+              "offset": 6,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": -0.005245761637492417
+            },
+            {
+              "offset": 7,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": -0.0062308199257463445
+            },
+            {
+              "offset": 8,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": -0.004878219764938963
+            },
+            {
+              "offset": 9,
+              "periods": 21,
+              "paired_periods": 21,
+              "mean_excess_return": -0.01038743132277693
+            },
+            {
+              "offset": 10,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": -0.01042457231859282
+            },
+            {
+              "offset": 11,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": -0.008821042466709233
+            },
+            {
+              "offset": 12,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": -0.012462028154519465
+            },
+            {
+              "offset": 13,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": -0.009159153951121143
+            },
+            {
+              "offset": 14,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": -0.009446814154977288
+            },
+            {
+              "offset": 15,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": -0.0055080492874455865
+            },
+            {
+              "offset": 16,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": -0.0037922840020409043
+            },
+            {
+              "offset": 17,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": -0.0006722480744101236
+            },
+            {
+              "offset": 18,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": -0.0015338719229584417
+            },
+            {
+              "offset": 19,
+              "periods": 20,
+              "paired_periods": 20,
+              "mean_excess_return": -0.0046047445111145465
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

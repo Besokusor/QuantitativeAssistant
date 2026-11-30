@@ -1,0 +1,17 @@
+[project]
+name = "quant-assistant"
+version = "0.1.0"
+description = "基于日线数据的 A 股低位回升研究助手"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+market = ["baostock>=0.9.4,<0.10"]
+
+[project.scripts]
+quant-assistant = "quant_assistant.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"

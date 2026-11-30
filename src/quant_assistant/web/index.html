@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>候选股票 · 量化助手</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到内容</a>
+  <header class="top">
+    <div class="top-inner">
+      <a class="brand" href="#candidates"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>量化助手</a>
+      <nav aria-label="研究页面">
+        <a href="#candidates" data-tab="candidates">候选股票</a>
+        <a href="#diagnosis" data-tab="diagnosis">策略诊断</a>
+        <a href="#validation" data-tab="validation">样本外验证</a>
+      </nav>
+      <span class="source"><i></i>本地研究数据</span>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    <div id="alerts" role="status"></div>
+    <p id="loading" class="empty">正在读取本地数据…</p>
+    <section id="candidates" hidden>
+      <div class="heading">
+        <div><h1>收盘选股观察</h1><p id="overview"></p></div>
+        <label class="dated">信号日期<select id="signal-date"></select></label>
+      </div>
+      <div id="research-evidence" class="research-evidence" aria-live="polite" hidden></div>
+      <div class="desk">
+        <article class="panel list-panel">
+          <div class="panel-heading"><h2>候选列表</h2><span class="muted" id="list-count"></span></div>
+          <div class="filters">
+            <label class="search"><span class="lens" aria-hidden="true"></span><input id="search" type="search" autocomplete="off" placeholder="搜索股票名称或代码" aria-label="搜索股票名称或代码"></label>
+            <select id="strategy" aria-label="筛选策略"></select>
+          </div>
+          <div class="table-scroll"><table class="stock-table">
+            <thead><tr><th scope="col">股票 / 代码</th><th scope="col" id="strategy-heading">入选策略 · 组内名次</th><th scope="col" id="rank-heading" class="num" hidden>组内排名</th><th scope="col" class="num">信号前<br>20 日涨幅</th><th scope="col" class="num">近 20 日<br>年化波动</th></tr></thead>
+            <tbody id="stocks"></tbody>
+          </table></div>
+          <div id="no-stocks" class="empty" hidden></div>
+          <div id="pagination" class="pagination" hidden><span id="page-text"></span><div><button id="prev" aria-label="上一页">上一页</button><button id="next" aria-label="下一页">下一页</button></div></div>
+        </article>
+        <aside id="detail" class="panel detail" aria-label="候选详情"></aside>
+      </div>
+    </section>
+    <section id="diagnosis" hidden>
+      <div class="heading"><div><h1>策略诊断</h1><p>沿着信号后的价格路径，查看低位反弹在哪些股票上失去持续性。</p></div><button class="refresh" type="button">刷新报告</button></div>
+      <div id="relapse-content"></div>
+      <details class="archive"><summary>历史研究 · 三套策略的收益分解</summary><div id="diagnosis-content"></div></details>
+    </section>
+    <section id="validation" hidden>
+      <div class="heading"><div><h1>样本外验证</h1><p id="target"></p></div><button class="refresh" type="button">刷新报告</button></div>
+      <div id="gate-research"></div>
+      <div id="factor-research"></div>
+      <div id="confirmation-content"></div>
+      <details class="archive"><summary>历史研究 · 连续回升规则的两组样本</summary><div id="validation-content"></div></details>
+    </section>
+    <noscript><p class="empty">请启用 JavaScript 以查看候选及研究结果。</p></noscript>
+  </main>
+</body>
+</html>
